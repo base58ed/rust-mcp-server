@@ -3,7 +3,10 @@ use opentelemetry::trace::TracerProvider as _;
 use opentelemetry_otlp::WithExportConfig;
 use opentelemetry_sdk::trace::SdkTracerProvider;
 use tracing_subscriber::{
-    fmt, layer::SubscriberExt, util::SubscriberInitExt, EnvFilter, Layer,
+    fmt::{self, format::FmtSpan},
+    layer::SubscriberExt,
+    util::SubscriberInitExt,
+    EnvFilter, Layer,
 };
 
 use crate::config::ObservabilityConfig;
@@ -12,6 +15,8 @@ pub fn init_tracing(config: &ObservabilityConfig) -> Result<Option<SdkTracerProv
     let env_filter = EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| EnvFilter::new(&config.log_level));
 
+    // JSON format includes span context (correlation_id) automatically
+    // Pretty format uses .with_span_events() to show span enter/exit with fields
     let fmt_layer = if config.is_json_format() {
         fmt::layer()
             .json()
@@ -19,6 +24,7 @@ pub fn init_tracing(config: &ObservabilityConfig) -> Result<Option<SdkTracerProv
             .with_thread_ids(true)
             .with_file(true)
             .with_line_number(true)
+            .with_span_list(true) // Include span context in JSON logs
             .boxed()
     } else {
         fmt::layer()
@@ -27,6 +33,7 @@ pub fn init_tracing(config: &ObservabilityConfig) -> Result<Option<SdkTracerProv
             .with_thread_ids(false)
             .with_file(true)
             .with_line_number(true)
+            .with_span_events(FmtSpan::NEW | FmtSpan::CLOSE) // Log span enter/exit
             .boxed()
     };
 
