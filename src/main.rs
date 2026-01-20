@@ -75,8 +75,19 @@ async fn main() -> Result<()> {
     tracing::info!(address = %address, "server listening");
 
     // Start server with graceful shutdown
+    let shutdown_timeout = config.shutdown.timeout();
+
     axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown(async move {
+            shutdown_signal().await;
+            tracing::info!(timeout_secs = %shutdown_timeout.as_secs(), "starting graceful shutdown");
+            // Give connections time to close gracefully, then force exit
+            tokio::spawn(async move {
+                tokio::time::sleep(shutdown_timeout).await;
+                tracing::warn!("shutdown timeout exceeded, forcing exit");
+                std::process::exit(0);
+            });
+        })
         .await
         .context("server error")?;
 
