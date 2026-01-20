@@ -1,0 +1,63 @@
+[package]
+name = "rust-mcp-server"
+version = "0.1.0"
+edition = "2024"
+authors = ["Nabeel Memon"]
+description = "Production-ready Rust MCP server template with Axum"
+license = "MIT"
+
+[dependencies]
+# MCP + Web
+rmcp = { version = "0.13.0", features = ["server", "macros", "transport-streamable-http-server"] }
+axum = "0.8.8"
+tokio = { version = "1.49.0", features = ["full", "signal"] }
+tower = "0.5.3"
+tower-http = { version = "0.6.8", features = ["cors", "trace"] }
+
+# HTTP Client with resilience
+reqwest = { version = "0.13.1", features = ["json"] }
+reqwest-middleware = "0.5.0"
+reqwest-retry = "0.9.0"
+reqwest-tracing = "0.6.0"
+
+# Schema + Serialization
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+schemars = "1.2.0"
+
+# Observability
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.22", features = ["env-filter", "json"] }
+tracing-opentelemetry = "0.32.1"
+opentelemetry = "0.31.0"
+opentelemetry-otlp = { version = "0.31.0", features = ["grpc-tonic"] }
+opentelemetry_sdk = { version = "0.31.0", features = ["rt-tokio"] }
+metrics = "0.24.3"
+metrics-exporter-prometheus = "0.18.1"
+
+# Configuration
+config = { version = "0.15.19", features = ["toml"] }
+
+# Error handling
+anyhow = "1.0.100"
+thiserror = "2.0.18"
+
+# Utilities
+uuid = { version = "1.19.0", features = ["v4"] }
+chrono = { version = "0.4.43", features = ["serde"] }
+urlencoding = "2.1"
+
+[dev-dependencies]
+tokio-test = "0.4.5"
+wiremock = "0.6.5"
+testcontainers = "0.26.3"
+proptest = "1.9.0"
+
+[[bin]]
+name = "rust-mcp-server"
+path = "src/main.rs"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

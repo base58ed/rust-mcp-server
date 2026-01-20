@@ -1,0 +1,21 @@
+[server]
+host = "0.0.0.0"
+port = 8080
+
+[weather]
+url = "https://api.weatherapi.com"
+key = ""  # Set via WEATHER_API_KEY env var
+timeout_secs = 10
+retry_max_attempts = 3
+retry_min_wait_ms = 500
+retry_max_wait_ms = 5000
+
+[observability]
+otel_enabled = true
+otel_endpoint = "http://localhost:4317"
+metrics_enabled = true
+log_level = "info"
+log_format = "json"  # "json" or "pretty"
+
+[shutdown]
+timeout_secs = 30

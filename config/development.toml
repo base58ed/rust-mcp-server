@@ -1,0 +1,7 @@
+[server]
+port = 8080
+
+[observability]
+otel_enabled = false
+log_level = "debug"
+log_format = "pretty"

@@ -1,0 +1,10 @@
+[server]
+port = 8080
+
+[observability]
+otel_enabled = true
+log_level = "info"
+log_format = "json"
+
+[shutdown]
+timeout_secs = 60
