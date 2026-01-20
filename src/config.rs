@@ -75,7 +75,7 @@ impl ShutdownConfig {
 
 impl AppConfig {
     pub fn load() -> Result<Self> {
-        let run_mode = std::env::var("RUN_MODE").unwrap_or_else(|_| "development".into());
+        let run_mode = std::env::var("RUN_MODE").unwrap_or_else(|_| "default".into());
         let config_dir = std::env::var("CONFIG_DIR").unwrap_or_else(|_| "config".into());
 
         let config = ConfigLoader::builder()

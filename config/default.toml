@@ -11,11 +11,11 @@ retry_min_wait_ms = 500
 retry_max_wait_ms = 5000
 
 [observability]
-otel_enabled = true
+otel_enabled = false
 otel_endpoint = "http://localhost:4317"
-metrics_enabled = true
+metrics_enabled = false
 log_level = "info"
-log_format = "json"  # "json" or "pretty"
+log_format = "pretty"  # "json" or "pretty"
 
 [shutdown]
 timeout_secs = 30
