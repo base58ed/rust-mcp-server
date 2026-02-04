@@ -1,59 +1,51 @@
+# syntax=docker/dockerfile:1
+# Minimal Rust MCP Server Docker Image
+
 # Build stage
-FROM rust:1.84-slim AS builder
+FROM rust:1-alpine AS builder
 
-WORKDIR /app
+WORKDIR /build
 
-# Install build dependencies
-RUN apt-get update && \
-    apt-get install -y pkg-config libssl-dev && \
-    rm -rf /var/lib/apt/lists/*
+# Install musl build dependencies
+RUN apk add --no-cache musl-dev openssl-dev openssl-libs-static pkgconfig
 
-# Copy manifests
+# Copy manifests first for dependency caching
 COPY Cargo.toml Cargo.lock ./
 
-# Create dummy src to cache dependencies
-RUN mkdir src && \
-    echo "fn main() {}" > src/main.rs && \
+# Cache dependencies
+RUN mkdir src && echo "fn main() {}" > src/main.rs && \
     cargo build --release && \
     rm -rf src
 
-# Copy actual source
+# Build actual binary
 COPY src ./src
+RUN touch src/main.rs && \
+    cargo build --release && \
+    strip /build/target/release/rust-mcp-server
 
-# Build for release
-RUN touch src/main.rs && cargo build --release
+# Runtime stage - minimal alpine
+FROM alpine:3.21
 
-# Runtime stage
-FROM debian:bookworm-slim
-
-# Install runtime dependencies
-RUN apt-get update && \
-    apt-get install -y ca-certificates && \
-    rm -rf /var/lib/apt/lists/*
-
-# Create non-root user
-RUN useradd -r -u 1001 -g root appuser
+# Only ca-certificates needed for HTTPS
+RUN apk add --no-cache ca-certificates && \
+    adduser -D -u 1001 app
 
 # Copy binary
-COPY --from=builder /app/target/release/rust-mcp-server /usr/local/bin/
+COPY --from=builder /build/target/release/rust-mcp-server /app/server
 
 # Copy config
-COPY config /etc/rust-mcp-server/config
+COPY config /app/config
 
-# Set environment
-ENV CONFIG_DIR=/etc/rust-mcp-server/config
-ENV RUN_MODE=production
-ENV RUST_LOG=info
+WORKDIR /app
+USER app
 
-# Switch to non-root user
-USER appuser
+ENV CONFIG_DIR=/app/config \
+    RUN_MODE=production \
+    RUST_LOG=info
 
-# Expose port
 EXPOSE 8181
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-    CMD curl -f http://localhost:8181/health/live || exit 1
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=2 \
+    CMD wget -qO- http://localhost:8181/health/live || exit 1
 
-# Run
-CMD ["rust-mcp-server"]
+ENTRYPOINT ["/app/server"]
