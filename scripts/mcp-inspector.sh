@@ -2,7 +2,7 @@
 
 # MCP Inspector script for testing the server
 
-SERVER_URL="${1:-http://localhost:8080/mcp}"
+SERVER_URL="${1:-http://localhost:8181/mcp}"
 
 echo "Testing MCP server at $SERVER_URL"
 echo "=================================="

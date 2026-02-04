@@ -21,7 +21,7 @@ export WEATHER_API_KEY=your-key-here
 # Run in development mode
 cargo run
 
-# Server starts at http://localhost:8080
+# Server starts at http://localhost:8181
 ```
 
 ## Endpoints
@@ -93,7 +93,7 @@ cargo test
 RUST_LOG=debug cargo test -- --nocapture
 
 # Test MCP with inspector
-npx @modelcontextprotocol/inspector --url http://localhost:8080/mcp
+npx @modelcontextprotocol/inspector --url http://localhost:8181/mcp
 ```
 
 ## Docker
@@ -103,7 +103,7 @@ npx @modelcontextprotocol/inspector --url http://localhost:8080/mcp
 docker build -f docker/Dockerfile -t rust-mcp-server .
 
 # Run
-docker run -p 8080:8080 -e WEATHER_API_KEY=your-key rust-mcp-server
+docker run -p 8181:8181 -e WEATHER_API_KEY=your-key rust-mcp-server
 
 # Alpine variant (smaller)
 docker build -f docker/Dockerfile.alpine -t rust-mcp-server:alpine .

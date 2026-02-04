@@ -112,9 +112,9 @@ mod tests {
     fn server_address_formats_correctly() {
         let config = ServerConfig {
             host: "127.0.0.1".into(),
-            port: 8080,
+            port: 8181,
         };
-        assert_eq!(config.address(), "127.0.0.1:8080");
+        assert_eq!(config.address(), "127.0.0.1:8181");
     }
 
     #[test]

@@ -23,7 +23,7 @@ fn trace_id_has_correct_format() {
 
 #[test]
 fn resource_provider_lists_all_resources() {
-    let provider = ResourceProvider::new(8080);
+    let provider = ResourceProvider::new(8181);
     let resources = provider.list_resources();
 
     assert_eq!(resources.len(), 3);
@@ -36,7 +36,7 @@ fn resource_provider_lists_all_resources() {
 
 #[test]
 fn resource_provider_reads_server_info() {
-    let provider = ResourceProvider::new(8080);
+    let provider = ResourceProvider::new(8181);
     let content = provider.read_resource("config://server-info");
 
     assert!(content.is_some());
@@ -44,7 +44,7 @@ fn resource_provider_reads_server_info() {
 
 #[test]
 fn resource_provider_returns_none_for_unknown_uri() {
-    let provider = ResourceProvider::new(8080);
+    let provider = ResourceProvider::new(8181);
     let content = provider.read_resource("unknown://resource");
 
     assert!(content.is_none());

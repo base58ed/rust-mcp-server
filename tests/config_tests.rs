@@ -18,9 +18,9 @@ fn server_config_address_with_localhost() {
 fn server_config_address_with_ipv4() {
     let config = ServerConfig {
         host: "192.168.1.100".into(),
-        port: 8080,
+        port: 8181,
     };
-    assert_eq!(config.address(), "192.168.1.100:8080");
+    assert_eq!(config.address(), "192.168.1.100:8181");
 }
 
 #[test]

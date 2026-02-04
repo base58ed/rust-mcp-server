@@ -15,7 +15,7 @@ spec:
         app: rust-mcp-server
       annotations:
         prometheus.io/scrape: "true"
-        prometheus.io/port: "8080"
+        prometheus.io/port: "8181"
         prometheus.io/path: "/metrics"
     spec:
       serviceAccountName: rust-mcp-server
@@ -29,7 +29,7 @@ spec:
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
-              containerPort: 8080
+              containerPort: 8181
               protocol: TCP
           env:
             - name: RUN_MODE
