@@ -1,9 +1,9 @@
 //! Application setup and server configuration.
 
 use anyhow::{Context, Result};
-use axum::{http::Method, routing::get, Router};
+use axum::{Router, http::Method, routing::get};
 use rmcp::transport::streamable_http_server::{
-    session::local::LocalSessionManager, StreamableHttpService,
+    StreamableHttpService, session::local::LocalSessionManager,
 };
 use std::sync::Arc;
 use std::time::Duration;

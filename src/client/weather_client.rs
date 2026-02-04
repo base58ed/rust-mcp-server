@@ -1,6 +1,6 @@
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use reqwest_middleware::{ClientBuilder, ClientWithMiddleware};
-use reqwest_retry::{policies::ExponentialBackoff, RetryTransientMiddleware};
+use reqwest_retry::{RetryTransientMiddleware, policies::ExponentialBackoff};
 use reqwest_tracing::TracingMiddleware;
 use std::time::{Duration, Instant};
 use tracing::instrument;
@@ -54,7 +54,9 @@ impl WeatherClient {
             .build();
 
         let circuit_breaker = if config.circuit_breaker.enabled {
-            Some(CircuitBreaker::new(config.circuit_breaker.to_breaker_config()))
+            Some(CircuitBreaker::new(
+                config.circuit_breaker.to_breaker_config(),
+            ))
         } else {
             None
         };
@@ -193,14 +195,12 @@ impl WeatherClient {
         Fut: std::future::Future<Output = Result<T>>,
     {
         match &self.circuit_breaker {
-            Some(cb) => {
-                cb.call(f).await.map_err(|e| match e {
-                    CircuitBreakerError::CircuitOpen(err) => {
-                        anyhow::anyhow!("service unavailable: {}", err)
-                    }
-                    CircuitBreakerError::ServiceError(err) => err,
-                })
-            }
+            Some(cb) => cb.call(f).await.map_err(|e| match e {
+                CircuitBreakerError::CircuitOpen(err) => {
+                    anyhow::anyhow!("service unavailable: {}", err)
+                }
+                CircuitBreakerError::ServiceError(err) => err,
+            }),
             None => f().await,
         }
     }

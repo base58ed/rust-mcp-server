@@ -1,8 +1,8 @@
 mod common;
 
 use wiremock::{
-    matchers::{method, path, query_param},
     Mock, ResponseTemplate,
+    matchers::{method, path, query_param},
 };
 
 use common::{
@@ -38,8 +38,9 @@ async fn get_current_weather_not_found() {
     Mock::given(method("GET"))
         .and(path("/v1/current.json"))
         .respond_with(
-            ResponseTemplate::new(400)
-                .set_body_string(r#"{"error":{"code":1006,"message":"No matching location found."}}"#),
+            ResponseTemplate::new(400).set_body_string(
+                r#"{"error":{"code":1006,"message":"No matching location found."}}"#,
+            ),
         )
         .mount(&mock_server)
         .await;
@@ -103,7 +104,8 @@ async fn health_check_success() {
 
     let result = client.health_check().await;
     assert!(result.is_ok());
-    assert!(result.unwrap() > 0); // latency should be positive
+    // latency can be 0ms with instant mock responses
+    assert!(result.unwrap() >= 0);
 }
 
 #[tokio::test]

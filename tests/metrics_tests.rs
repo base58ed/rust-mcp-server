@@ -39,9 +39,7 @@ fn metrics_timed_with_string_result() {
 async fn metrics_timed_async_returns_future_result() {
     let metrics = McpMetrics::new();
 
-    let result = metrics
-        .timed_async("test_tool", || async { 42 })
-        .await;
+    let result = metrics.timed_async("test_tool", || async { 42 }).await;
 
     assert_eq!(result, 42);
 }

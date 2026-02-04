@@ -3,12 +3,12 @@
 mod common;
 
 use axum::{
+    Router,
     body::Body,
     http::{Request, StatusCode},
-    Router,
 };
 use tower::ServiceExt;
-use wiremock::{matchers::method, Mock, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate, matchers::method};
 
 use common::{sample_weather_response, setup_mock_server};
 use rust_mcp_server::health::{
@@ -34,7 +34,12 @@ async fn health_endpoint_returns_up() {
     let app = create_test_router(state);
 
     let response = app
-        .oneshot(Request::builder().uri("/health").body(Body::empty()).unwrap())
+        .oneshot(
+            Request::builder()
+                .uri("/health")
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
 
@@ -134,7 +139,11 @@ async fn ready_endpoint_returns_up_when_api_healthy() {
 
     assert_eq!(json["status"], "UP");
     assert_eq!(json["checks"]["weather_api"]["status"], "up");
-    assert!(json["checks"]["weather_api"]["latency_ms"].as_u64().is_some());
+    assert!(
+        json["checks"]["weather_api"]["latency_ms"]
+            .as_u64()
+            .is_some()
+    );
 }
 
 #[tokio::test]

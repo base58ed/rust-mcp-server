@@ -5,8 +5,8 @@
 //! - OPEN: Failing, requests rejected immediately
 //! - HALF_OPEN: Testing recovery, limited requests allowed
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 
@@ -269,7 +269,11 @@ impl CircuitBreaker {
         if *state == CircuitState::Open {
             *state = CircuitState::HalfOpen;
             self.counters.reset();
-            tracing::info!(from = "OPEN", to = "HALF_OPEN", "circuit breaker state change");
+            tracing::info!(
+                from = "OPEN",
+                to = "HALF_OPEN",
+                "circuit breaker state change"
+            );
         }
     }
 

@@ -1,7 +1,7 @@
 //! Rust MCP Server entry point.
 
 use anyhow::{Context, Result};
-use rust_mcp_server::{init_observability, run, App, AppConfig};
+use rust_mcp_server::{App, AppConfig, init_observability, run};
 
 #[tokio::main]
 async fn main() -> Result<()> {

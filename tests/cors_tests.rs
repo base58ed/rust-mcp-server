@@ -1,9 +1,9 @@
 //! Tests for CORS configuration
 
 use axum::{
-    body::Body,
-    http::{header, Method, Request, StatusCode},
     Router,
+    body::Body,
+    http::{Method, Request, StatusCode, header},
 };
 use tower::ServiceExt;
 use tower_http::cors::{Any, CorsLayer};
@@ -82,10 +82,12 @@ async fn cors_allows_https_origin() {
         .unwrap();
 
     assert_eq!(response.status(), StatusCode::OK);
-    assert!(response
-        .headers()
-        .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
-        .is_some());
+    assert!(
+        response
+            .headers()
+            .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+            .is_some()
+    );
 }
 
 #[tokio::test]
@@ -144,10 +146,12 @@ async fn cors_handles_preflight_options() {
         .unwrap();
 
     assert_eq!(response.status(), StatusCode::OK);
-    assert!(response
-        .headers()
-        .get(header::ACCESS_CONTROL_ALLOW_METHODS)
-        .is_some());
+    assert!(
+        response
+            .headers()
+            .get(header::ACCESS_CONTROL_ALLOW_METHODS)
+            .is_some()
+    );
 }
 
 #[tokio::test]
@@ -189,10 +193,12 @@ async fn cors_allows_content_type_header() {
         .unwrap();
 
     assert_eq!(response.status(), StatusCode::OK);
-    assert!(response
-        .headers()
-        .get(header::ACCESS_CONTROL_ALLOW_HEADERS)
-        .is_some());
+    assert!(
+        response
+            .headers()
+            .get(header::ACCESS_CONTROL_ALLOW_HEADERS)
+            .is_some()
+    );
 }
 
 #[tokio::test]
@@ -214,10 +220,12 @@ async fn cors_allows_authorization_header() {
         .unwrap();
 
     assert_eq!(response.status(), StatusCode::OK);
-    assert!(response
-        .headers()
-        .get(header::ACCESS_CONTROL_ALLOW_HEADERS)
-        .is_some());
+    assert!(
+        response
+            .headers()
+            .get(header::ACCESS_CONTROL_ALLOW_HEADERS)
+            .is_some()
+    );
 }
 
 #[tokio::test]
@@ -270,12 +278,7 @@ async fn cors_works_without_origin_header() {
     let app = create_cors_test_router();
 
     let response = app
-        .oneshot(
-            Request::builder()
-                .uri("/test")
-                .body(Body::empty())
-                .unwrap(),
-        )
+        .oneshot(Request::builder().uri("/test").body(Body::empty()).unwrap())
         .await
         .unwrap();
 
@@ -300,10 +303,12 @@ async fn cors_actual_request_with_custom_header() {
         .unwrap();
 
     assert_eq!(response.status(), StatusCode::OK);
-    assert!(response
-        .headers()
-        .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
-        .is_some());
+    assert!(
+        response
+            .headers()
+            .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+            .is_some()
+    );
 }
 
 // ==================== ORIGIN VARIATIONS ====================
@@ -493,10 +498,12 @@ async fn cors_browser_json_post_workflow() {
         .unwrap();
 
     assert_eq!(actual_response.status(), StatusCode::OK);
-    assert!(actual_response
-        .headers()
-        .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
-        .is_some());
+    assert!(
+        actual_response
+            .headers()
+            .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+            .is_some()
+    );
 }
 
 #[tokio::test]

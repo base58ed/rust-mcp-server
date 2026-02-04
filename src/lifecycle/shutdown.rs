@@ -1,5 +1,5 @@
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tokio::signal;
 
@@ -26,10 +26,7 @@ impl GracefulShutdown {
     }
 
     pub fn register(&self, name: &str, handler: impl FnOnce() + Send + 'static) {
-        let mut hooks = self
-            .hooks
-            .lock()
-            .expect("shutdown hooks mutex poisoned");
+        let mut hooks = self.hooks.lock().expect("shutdown hooks mutex poisoned");
         hooks.push(ShutdownHook {
             name: name.to_string(),
             handler: Box::new(handler),
@@ -63,10 +60,7 @@ impl GracefulShutdown {
         );
 
         let hooks: Vec<_> = {
-            let mut guard = self
-                .hooks
-                .lock()
-                .expect("shutdown hooks mutex poisoned");
+            let mut guard = self.hooks.lock().expect("shutdown hooks mutex poisoned");
             guard.drain(..).rev().collect()
         };
 

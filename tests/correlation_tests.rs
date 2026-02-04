@@ -1,11 +1,11 @@
 //! Tests for correlation ID middleware
 
 use axum::{
+    Router,
     body::Body,
     http::{Request, StatusCode},
     response::IntoResponse,
     routing::get,
-    Router,
 };
 use tower::ServiceExt;
 
@@ -26,12 +26,7 @@ async fn middleware_generates_correlation_id_when_missing() {
     let app = create_test_app();
 
     let response = app
-        .oneshot(
-            Request::builder()
-                .uri("/test")
-                .body(Body::empty())
-                .unwrap(),
-        )
+        .oneshot(Request::builder().uri("/test").body(Body::empty()).unwrap())
         .await
         .unwrap();
 
@@ -107,12 +102,7 @@ async fn middleware_generates_unique_ids_per_request() {
     for _ in 0..10 {
         let app_clone = create_test_app();
         let response = app_clone
-            .oneshot(
-                Request::builder()
-                    .uri("/test")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
+            .oneshot(Request::builder().uri("/test").body(Body::empty()).unwrap())
             .await
             .unwrap();
 

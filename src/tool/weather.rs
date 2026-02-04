@@ -7,8 +7,8 @@ use rmcp::{
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-use crate::client::model::{ForecastResult, LocationResult, WeatherResult};
 use crate::client::WeatherClient;
+use crate::client::model::{ForecastResult, LocationResult, WeatherResult};
 use crate::observability::McpMetrics;
 
 use super::result::ToolCallResult;
@@ -93,7 +93,10 @@ impl WeatherTools {
 impl ServerHandler for WeatherTools {
     fn get_info(&self) -> ServerInfo {
         ServerInfo {
-            instructions: Some("Weather MCP server providing current weather, forecasts, and location search".into()),
+            instructions: Some(
+                "Weather MCP server providing current weather, forecasts, and location search"
+                    .into(),
+            ),
             capabilities: ServerCapabilities::builder().enable_tools().build(),
             ..Default::default()
         }
@@ -102,7 +105,9 @@ impl ServerHandler for WeatherTools {
 
 #[tool_router]
 impl WeatherTools {
-    #[tool(description = "Get current weather conditions for a city. Returns temperature, humidity, wind, and conditions.")]
+    #[tool(
+        description = "Get current weather conditions for a city. Returns temperature, humidity, wind, and conditions."
+    )]
     async fn get_current_weather_impl(
         &self,
         Parameters(req): Parameters<GetWeatherRequest>,
@@ -110,12 +115,14 @@ impl WeatherTools {
         const TOOL_NAME: &str = "get_current_weather";
 
         // Record request payload size
-        self.metrics.record_payload_bytes_serializable(TOOL_NAME, "request", &req);
+        self.metrics
+            .record_payload_bytes_serializable(TOOL_NAME, "request", &req);
 
         // Validate input
         if req.city.trim().is_empty() {
             let result = ToolCallResult::error("VALIDATION_ERROR", "City is required");
-            self.metrics.record_payload_bytes_serializable(TOOL_NAME, "response", &result);
+            self.metrics
+                .record_payload_bytes_serializable(TOOL_NAME, "response", &result);
             return Ok(result);
         }
 
@@ -144,11 +151,14 @@ impl WeatherTools {
             }
         };
 
-        self.metrics.record_payload_bytes_serializable(TOOL_NAME, "response", &result);
+        self.metrics
+            .record_payload_bytes_serializable(TOOL_NAME, "response", &result);
         Ok(result)
     }
 
-    #[tool(description = "Get weather forecast for a city. Returns daily forecasts with high/low temperatures and conditions.")]
+    #[tool(
+        description = "Get weather forecast for a city. Returns daily forecasts with high/low temperatures and conditions."
+    )]
     async fn get_forecast_impl(
         &self,
         Parameters(req): Parameters<GetForecastRequest>,
@@ -156,12 +166,14 @@ impl WeatherTools {
         const TOOL_NAME: &str = "get_forecast";
 
         // Record request payload size
-        self.metrics.record_payload_bytes_serializable(TOOL_NAME, "request", &req);
+        self.metrics
+            .record_payload_bytes_serializable(TOOL_NAME, "request", &req);
 
         // Validate input
         if req.city.trim().is_empty() {
             let result = ToolCallResult::error("VALIDATION_ERROR", "City is required");
-            self.metrics.record_payload_bytes_serializable(TOOL_NAME, "response", &result);
+            self.metrics
+                .record_payload_bytes_serializable(TOOL_NAME, "response", &result);
             return Ok(result);
         }
 
@@ -191,11 +203,14 @@ impl WeatherTools {
             }
         };
 
-        self.metrics.record_payload_bytes_serializable(TOOL_NAME, "response", &result);
+        self.metrics
+            .record_payload_bytes_serializable(TOOL_NAME, "response", &result);
         Ok(result)
     }
 
-    #[tool(description = "Search for cities matching a query. Useful for finding exact city names or disambiguating locations.")]
+    #[tool(
+        description = "Search for cities matching a query. Useful for finding exact city names or disambiguating locations."
+    )]
     async fn search_locations_impl(
         &self,
         Parameters(req): Parameters<SearchLocationsRequest>,
@@ -203,12 +218,14 @@ impl WeatherTools {
         const TOOL_NAME: &str = "search_locations";
 
         // Record request payload size
-        self.metrics.record_payload_bytes_serializable(TOOL_NAME, "request", &req);
+        self.metrics
+            .record_payload_bytes_serializable(TOOL_NAME, "request", &req);
 
         // Validate input
         if req.query.trim().is_empty() {
             let result = ToolCallResult::error("VALIDATION_ERROR", "Search query is required");
-            self.metrics.record_payload_bytes_serializable(TOOL_NAME, "response", &result);
+            self.metrics
+                .record_payload_bytes_serializable(TOOL_NAME, "response", &result);
             return Ok(result);
         }
 
@@ -217,7 +234,8 @@ impl WeatherTools {
                 "VALIDATION_ERROR",
                 "Search query must be at least 2 characters",
             );
-            self.metrics.record_payload_bytes_serializable(TOOL_NAME, "response", &result);
+            self.metrics
+                .record_payload_bytes_serializable(TOOL_NAME, "response", &result);
             return Ok(result);
         }
 
@@ -241,7 +259,8 @@ impl WeatherTools {
             }
         };
 
-        self.metrics.record_payload_bytes_serializable(TOOL_NAME, "response", &result);
+        self.metrics
+            .record_payload_bytes_serializable(TOOL_NAME, "response", &result);
         Ok(result)
     }
 }
@@ -253,8 +272,8 @@ mod tests {
     use crate::config::{CircuitBreakerConfig, WeatherConfig};
     use rmcp::model::RawContent;
     use wiremock::{
-        matchers::{method, path_regex},
         Mock, MockServer, ResponseTemplate,
+        matchers::{method, path_regex},
     };
 
     fn weather_config(base_url: &str) -> WeatherConfig {
@@ -583,10 +602,12 @@ mod tests {
         let json = extract_json(result.unwrap());
         assert!(!json["success"].as_bool().unwrap());
         assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
-        assert!(json["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("2 characters"));
+        assert!(
+            json["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("2 characters")
+        );
     }
 
     #[tokio::test]

@@ -1,8 +1,8 @@
 //! Tests for graceful shutdown
 
 use rust_mcp_server::lifecycle::GracefulShutdown;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 #[test]

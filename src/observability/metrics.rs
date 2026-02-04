@@ -24,26 +24,17 @@ pub fn init_metrics(config: &ObservabilityConfig) -> Result<()> {
         .map_err(|_| anyhow::anyhow!("metrics already initialized"))?;
 
     // Register metric descriptions
-    describe_counter!(
-        "mcp_tool_calls_total",
-        "Total number of MCP tool calls"
-    );
+    describe_counter!("mcp_tool_calls_total", "Total number of MCP tool calls");
     describe_histogram!(
         "mcp_tool_duration_seconds",
         "Duration of MCP tool calls in seconds"
     );
-    describe_counter!(
-        "mcp_tool_errors_total",
-        "Total number of MCP tool errors"
-    );
+    describe_counter!("mcp_tool_errors_total", "Total number of MCP tool errors");
     describe_counter!(
         "mcp_tool_payload_bytes_total",
         "Payload size in bytes (proxy for token consumption)"
     );
-    describe_counter!(
-        "http_requests_total",
-        "Total number of HTTP requests"
-    );
+    describe_counter!("http_requests_total", "Total number of HTTP requests");
     describe_histogram!(
         "http_request_duration_seconds",
         "HTTP request duration in seconds"

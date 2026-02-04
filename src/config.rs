@@ -150,10 +150,7 @@ impl AppConfig {
                     .try_parsing(true),
             )
             // Special handling for WEATHER_API_KEY
-            .set_override_option(
-                "weather.key",
-                std::env::var("WEATHER_API_KEY").ok(),
-            )?
+            .set_override_option("weather.key", std::env::var("WEATHER_API_KEY").ok())?
             .build()
             .context("failed to build configuration")?;
 

@@ -1,5 +1,5 @@
 use proptest::prelude::*;
-use rust_mcp_server::common::{generate_trace_id, Failure, ToolResult};
+use rust_mcp_server::common::{Failure, ToolResult, generate_trace_id};
 
 proptest! {
     #[test]

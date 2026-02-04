@@ -1,4 +1,6 @@
-use rmcp::model::{GetPromptResult, Prompt, PromptArgument, PromptMessage, PromptMessageContent, PromptMessageRole};
+use rmcp::model::{
+    GetPromptResult, Prompt, PromptArgument, PromptMessage, PromptMessageContent, PromptMessageRole,
+};
 use std::collections::HashMap;
 
 #[derive(Clone)]
@@ -49,8 +51,7 @@ impl PromptProvider {
                         name: "audience".into(),
                         title: None,
                         description: Some(
-                            "Target audience level: 'beginner', 'intermediate', or 'expert'"
-                                .into(),
+                            "Target audience level: 'beginner', 'intermediate', or 'expert'".into(),
                         ),
                         required: Some(false),
                     },
@@ -75,7 +76,9 @@ impl PromptProvider {
                     PromptArgument {
                         name: "error".into(),
                         title: None,
-                        description: Some("Error message or description of unexpected behavior".into()),
+                        description: Some(
+                            "Error message or description of unexpected behavior".into(),
+                        ),
                         required: Some(false),
                     },
                 ]),
@@ -99,7 +102,9 @@ impl PromptProvider {
                     PromptArgument {
                         name: "framework".into(),
                         title: None,
-                        description: Some("Testing framework to use (e.g., 'pytest', 'jest', 'junit')".into()),
+                        description: Some(
+                            "Testing framework to use (e.g., 'pytest', 'jest', 'junit')".into(),
+                        ),
                         required: Some(false),
                     },
                 ]),
@@ -107,7 +112,11 @@ impl PromptProvider {
         ]
     }
 
-    pub fn get_prompt(&self, name: &str, args: &HashMap<String, String>) -> Option<GetPromptResult> {
+    pub fn get_prompt(
+        &self,
+        name: &str,
+        args: &HashMap<String, String>,
+    ) -> Option<GetPromptResult> {
         match name {
             "code_review" => Some(self.code_review_prompt(args)),
             "explain_code" => Some(self.explain_code_prompt(args)),
@@ -118,7 +127,10 @@ impl PromptProvider {
     }
 
     fn code_review_prompt(&self, args: &HashMap<String, String>) -> GetPromptResult {
-        let language = args.get("language").map(|s| s.as_str()).unwrap_or("unknown");
+        let language = args
+            .get("language")
+            .map(|s| s.as_str())
+            .unwrap_or("unknown");
         let code = args.get("code").map(|s| s.as_str()).unwrap_or("");
 
         let prompt_text = format!(
@@ -147,14 +159,26 @@ Provide specific, actionable feedback with line references where applicable."#
     }
 
     fn explain_code_prompt(&self, args: &HashMap<String, String>) -> GetPromptResult {
-        let language = args.get("language").map(|s| s.as_str()).unwrap_or("unknown");
+        let language = args
+            .get("language")
+            .map(|s| s.as_str())
+            .unwrap_or("unknown");
         let code = args.get("code").map(|s| s.as_str()).unwrap_or("");
-        let audience = args.get("audience").map(|s| s.as_str()).unwrap_or("intermediate");
+        let audience = args
+            .get("audience")
+            .map(|s| s.as_str())
+            .unwrap_or("intermediate");
 
         let audience_guidance = match audience {
-            "beginner" => "Explain using simple terms, avoiding jargon. Use analogies where helpful.",
-            "expert" => "Focus on subtle implementation details, edge cases, and architectural decisions.",
-            _ => "Balance clarity with technical accuracy. Explain key concepts without over-simplifying.",
+            "beginner" => {
+                "Explain using simple terms, avoiding jargon. Use analogies where helpful."
+            }
+            "expert" => {
+                "Focus on subtle implementation details, edge cases, and architectural decisions."
+            }
+            _ => {
+                "Balance clarity with technical accuracy. Explain key concepts without over-simplifying."
+            }
         };
 
         let prompt_text = format!(
@@ -184,7 +208,10 @@ Structure your explanation as:
     }
 
     fn debug_help_prompt(&self, args: &HashMap<String, String>) -> GetPromptResult {
-        let language = args.get("language").map(|s| s.as_str()).unwrap_or("unknown");
+        let language = args
+            .get("language")
+            .map(|s| s.as_str())
+            .unwrap_or("unknown");
         let code = args.get("code").map(|s| s.as_str()).unwrap_or("");
         let error = args
             .get("error")
@@ -217,7 +244,10 @@ If multiple issues exist, prioritize by severity."#
     }
 
     fn write_tests_prompt(&self, args: &HashMap<String, String>) -> GetPromptResult {
-        let language = args.get("language").map(|s| s.as_str()).unwrap_or("unknown");
+        let language = args
+            .get("language")
+            .map(|s| s.as_str())
+            .unwrap_or("unknown");
         let code = args.get("code").map(|s| s.as_str()).unwrap_or("");
         let framework = args
             .get("framework")
