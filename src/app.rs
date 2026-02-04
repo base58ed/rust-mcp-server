@@ -1,13 +1,14 @@
 //! Application setup and server configuration.
 
 use anyhow::{Context, Result};
-use axum::{routing::get, Router};
+use axum::{http::Method, routing::get, Router};
 use rmcp::transport::streamable_http_server::{
     session::local::LocalSessionManager, StreamableHttpService,
 };
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::TcpListener;
+use tower_http::cors::{Any, CorsLayer};
 use tower_http::trace::TraceLayer;
 
 use crate::{
@@ -57,6 +58,11 @@ impl App {
             weather_client: self.weather_client.clone(),
         };
 
+        let cors = CorsLayer::new()
+            .allow_origin(Any)
+            .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
+            .allow_headers(Any);
+
         Router::new()
             .nest_service("/mcp", streamable_http)
             .route("/health", get(health_handler))
@@ -64,6 +70,7 @@ impl App {
             .route("/health/ready", get(ready_handler))
             .route("/health/started", get(startup_handler))
             .route("/metrics", get(metrics_handler))
+            .layer(cors)
             .layer(correlation_id_layer())
             .layer(TraceLayer::new_for_http())
             .with_state(health_state)
