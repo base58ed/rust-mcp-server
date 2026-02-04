@@ -1,7 +1,8 @@
 use anyhow::{Context, Result};
 use axum::response::IntoResponse;
-use metrics::{counter, histogram, describe_counter, describe_histogram};
+use metrics::{counter, describe_counter, describe_histogram, histogram};
 use metrics_exporter_prometheus::{PrometheusBuilder, PrometheusHandle};
+use serde::Serialize;
 use std::sync::OnceLock;
 use std::time::Instant;
 
@@ -34,6 +35,10 @@ pub fn init_metrics(config: &ObservabilityConfig) -> Result<()> {
     describe_counter!(
         "mcp_tool_errors_total",
         "Total number of MCP tool errors"
+    );
+    describe_counter!(
+        "mcp_tool_payload_bytes_total",
+        "Payload size in bytes (proxy for token consumption)"
     );
     describe_counter!(
         "http_requests_total",
@@ -75,6 +80,29 @@ impl McpMetrics {
         counter!("mcp_tool_errors_total", "tool" => tool.to_string()).increment(1);
     }
 
+    /// Record payload size for token consumption estimation.
+    /// Direction should be "request" or "response".
+    pub fn record_payload_bytes(&self, tool: &str, direction: &str, bytes: u64) {
+        counter!(
+            "mcp_tool_payload_bytes_total",
+            "tool" => tool.to_string(),
+            "direction" => direction.to_string()
+        )
+        .increment(bytes);
+    }
+
+    /// Record payload size by serializing the value to JSON.
+    /// Convenience wrapper for record_payload_bytes.
+    pub fn record_payload_bytes_serializable<T: Serialize>(
+        &self,
+        tool: &str,
+        direction: &str,
+        value: &T,
+    ) {
+        let bytes = estimate_size(value);
+        self.record_payload_bytes(tool, direction, bytes);
+    }
+
     pub fn timed<F, R>(&self, tool: &str, f: F) -> R
     where
         F: FnOnce() -> R,
@@ -97,6 +125,45 @@ impl McpMetrics {
         self.record_tool_duration(tool, start.elapsed());
         result
     }
+
+    /// Time an async operation with payload tracking for both request and response.
+    /// Uses JSON serialization to estimate payload size (proxy for token consumption).
+    pub async fn timed_async_with_payload<F, Fut, Req, Res>(
+        &self,
+        tool: &str,
+        request: &Req,
+        f: F,
+    ) -> Res
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = Res>,
+        Req: Serialize,
+        Res: Serialize,
+    {
+        // Record request payload size
+        let request_size = estimate_size(request);
+        self.record_payload_bytes(tool, "request", request_size);
+
+        // Execute and time the operation
+        self.record_tool_call(tool);
+        let start = Instant::now();
+        let result = f().await;
+        self.record_tool_duration(tool, start.elapsed());
+
+        // Record response payload size
+        let response_size = estimate_size(&result);
+        self.record_payload_bytes(tool, "response", response_size);
+
+        result
+    }
+}
+
+/// Estimate the size of a value by serializing it to JSON.
+/// Returns 0 if serialization fails.
+fn estimate_size<T: Serialize>(value: &T) -> u64 {
+    serde_json::to_string(value)
+        .map(|s| s.len() as u64)
+        .unwrap_or(0)
 }
 
 impl Default for McpMetrics {

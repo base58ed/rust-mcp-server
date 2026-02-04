@@ -4,7 +4,7 @@ use rmcp::{
     model::{CallToolResult, ServerCapabilities, ServerInfo},
     schemars, tool, tool_handler, tool_router,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 use crate::client::model::{ForecastResult, LocationResult, WeatherResult};
@@ -13,7 +13,7 @@ use crate::observability::McpMetrics;
 
 use super::result::ToolCallResult;
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct GetWeatherRequest {
     #[schemars(description = "City name (e.g., 'London', 'New York', 'Tokyo')")]
     pub city: String,
@@ -26,7 +26,7 @@ fn default_unit() -> String {
     "celsius".to_string()
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct GetForecastRequest {
     #[schemars(description = "City name")]
     pub city: String,
@@ -42,7 +42,7 @@ fn default_days() -> u32 {
     3
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct SearchLocationsRequest {
     #[schemars(description = "Search query (partial city name, postal code, or coordinates)")]
     pub query: String,
@@ -107,9 +107,16 @@ impl WeatherTools {
         &self,
         Parameters(req): Parameters<GetWeatherRequest>,
     ) -> Result<CallToolResult, McpError> {
+        const TOOL_NAME: &str = "get_current_weather";
+
+        // Record request payload size
+        self.metrics.record_payload_bytes_serializable(TOOL_NAME, "request", &req);
+
         // Validate input
         if req.city.trim().is_empty() {
-            return Ok(ToolCallResult::error("VALIDATION_ERROR", "City is required"));
+            let result = ToolCallResult::error("VALIDATION_ERROR", "City is required");
+            self.metrics.record_payload_bytes_serializable(TOOL_NAME, "response", &result);
+            return Ok(result);
         }
 
         let unit = if req.unit.eq_ignore_ascii_case("fahrenheit") {
@@ -118,24 +125,27 @@ impl WeatherTools {
             "celsius"
         };
 
-        let result = self
+        let api_result = self
             .metrics
-            .timed_async("get_current_weather", || async {
+            .timed_async(TOOL_NAME, || async {
                 self.client.get_current_weather(&req.city).await
             })
             .await;
 
-        match result {
+        let result = match api_result {
             Ok(response) => {
                 let weather = WeatherResult::from_response(response, unit);
-                Ok(ToolCallResult::success(weather))
+                ToolCallResult::success(weather)
             }
             Err(e) => {
-                self.metrics.record_tool_error("get_current_weather");
+                self.metrics.record_tool_error(TOOL_NAME);
                 tracing::error!(error = %e, city = %req.city, "weather API call failed");
-                Ok(ToolCallResult::from_anyhow(e))
+                ToolCallResult::from_anyhow(e)
             }
-        }
+        };
+
+        self.metrics.record_payload_bytes_serializable(TOOL_NAME, "response", &result);
+        Ok(result)
     }
 
     #[tool(description = "Get weather forecast for a city. Returns daily forecasts with high/low temperatures and conditions.")]
@@ -143,9 +153,16 @@ impl WeatherTools {
         &self,
         Parameters(req): Parameters<GetForecastRequest>,
     ) -> Result<CallToolResult, McpError> {
+        const TOOL_NAME: &str = "get_forecast";
+
+        // Record request payload size
+        self.metrics.record_payload_bytes_serializable(TOOL_NAME, "request", &req);
+
         // Validate input
         if req.city.trim().is_empty() {
-            return Ok(ToolCallResult::error("VALIDATION_ERROR", "City is required"));
+            let result = ToolCallResult::error("VALIDATION_ERROR", "City is required");
+            self.metrics.record_payload_bytes_serializable(TOOL_NAME, "response", &result);
+            return Ok(result);
         }
 
         let days = req.days.clamp(1, 7);
@@ -155,24 +172,27 @@ impl WeatherTools {
             "celsius"
         };
 
-        let result = self
+        let api_result = self
             .metrics
-            .timed_async("get_forecast", || async {
+            .timed_async(TOOL_NAME, || async {
                 self.client.get_forecast(&req.city, days).await
             })
             .await;
 
-        match result {
+        let result = match api_result {
             Ok(response) => {
                 let forecast = ForecastResult::from_response(response, unit);
-                Ok(ToolCallResult::success(forecast))
+                ToolCallResult::success(forecast)
             }
             Err(e) => {
-                self.metrics.record_tool_error("get_forecast");
+                self.metrics.record_tool_error(TOOL_NAME);
                 tracing::error!(error = %e, city = %req.city, days = %days, "forecast API call failed");
-                Ok(ToolCallResult::from_anyhow(e))
+                ToolCallResult::from_anyhow(e)
             }
-        }
+        };
+
+        self.metrics.record_payload_bytes_serializable(TOOL_NAME, "response", &result);
+        Ok(result)
     }
 
     #[tool(description = "Search for cities matching a query. Useful for finding exact city names or disambiguating locations.")]
@@ -180,40 +200,49 @@ impl WeatherTools {
         &self,
         Parameters(req): Parameters<SearchLocationsRequest>,
     ) -> Result<CallToolResult, McpError> {
+        const TOOL_NAME: &str = "search_locations";
+
+        // Record request payload size
+        self.metrics.record_payload_bytes_serializable(TOOL_NAME, "request", &req);
+
         // Validate input
         if req.query.trim().is_empty() {
-            return Ok(ToolCallResult::error(
-                "VALIDATION_ERROR",
-                "Search query is required",
-            ));
+            let result = ToolCallResult::error("VALIDATION_ERROR", "Search query is required");
+            self.metrics.record_payload_bytes_serializable(TOOL_NAME, "response", &result);
+            return Ok(result);
         }
 
         if req.query.len() < 2 {
-            return Ok(ToolCallResult::error(
+            let result = ToolCallResult::error(
                 "VALIDATION_ERROR",
                 "Search query must be at least 2 characters",
-            ));
+            );
+            self.metrics.record_payload_bytes_serializable(TOOL_NAME, "response", &result);
+            return Ok(result);
         }
 
-        let result = self
+        let api_result = self
             .metrics
-            .timed_async("search_locations", || async {
+            .timed_async(TOOL_NAME, || async {
                 self.client.search_locations(&req.query).await
             })
             .await;
 
-        match result {
+        let result = match api_result {
             Ok(locations) => {
                 let results: Vec<LocationResult> =
                     locations.into_iter().map(LocationResult::from).collect();
-                Ok(ToolCallResult::success(results))
+                ToolCallResult::success(results)
             }
             Err(e) => {
-                self.metrics.record_tool_error("search_locations");
+                self.metrics.record_tool_error(TOOL_NAME);
                 tracing::error!(error = %e, query = %req.query, "location search failed");
-                Ok(ToolCallResult::from_anyhow(e))
+                ToolCallResult::from_anyhow(e)
             }
-        }
+        };
+
+        self.metrics.record_payload_bytes_serializable(TOOL_NAME, "response", &result);
+        Ok(result)
     }
 }
 

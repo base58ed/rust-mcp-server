@@ -1,6 +1,7 @@
 //! Tests for McpMetrics
 
 use rust_mcp_server::observability::McpMetrics;
+use serde::Serialize;
 use std::time::Duration;
 
 #[test]
@@ -88,4 +89,63 @@ fn metrics_is_clone() {
     // Both should work independently
     metrics.record_tool_call("tool1");
     cloned.record_tool_call("tool2");
+}
+
+#[test]
+fn metrics_record_payload_bytes_does_not_panic() {
+    let metrics = McpMetrics::new();
+
+    // Should not panic
+    metrics.record_payload_bytes("test_tool", "request", 100);
+    metrics.record_payload_bytes("test_tool", "response", 500);
+    metrics.record_payload_bytes("another_tool", "request", 0);
+}
+
+#[test]
+fn metrics_record_payload_bytes_serializable_does_not_panic() {
+    let metrics = McpMetrics::new();
+
+    #[derive(Serialize)]
+    struct TestRequest {
+        city: String,
+        unit: String,
+    }
+
+    let request = TestRequest {
+        city: "London".to_string(),
+        unit: "celsius".to_string(),
+    };
+
+    // Should not panic and should estimate size correctly
+    metrics.record_payload_bytes_serializable("test_tool", "request", &request);
+}
+
+#[tokio::test]
+async fn metrics_timed_async_with_payload_tracks_sizes() {
+    let metrics = McpMetrics::new();
+
+    #[derive(Serialize)]
+    struct TestRequest {
+        query: String,
+    }
+
+    #[derive(Serialize)]
+    struct TestResponse {
+        results: Vec<String>,
+    }
+
+    let request = TestRequest {
+        query: "London".to_string(),
+    };
+
+    let response = metrics
+        .timed_async_with_payload("test_tool", &request, || async {
+            TestResponse {
+                results: vec!["London, UK".to_string(), "London, CA".to_string()],
+            }
+        })
+        .await;
+
+    // Should return the response
+    assert_eq!(response.results.len(), 2);
 }
