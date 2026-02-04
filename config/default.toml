@@ -10,6 +10,13 @@ retry_max_attempts = 3
 retry_min_wait_ms = 500
 retry_max_wait_ms = 5000
 
+[weather.circuit_breaker]
+enabled = true
+request_volume_threshold = 10
+failure_ratio = 0.5
+delay_ms = 30000
+half_open_requests = 3
+
 [observability]
 otel_enabled = false
 otel_endpoint = "http://localhost:4317"

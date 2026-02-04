@@ -250,7 +250,7 @@ impl WeatherTools {
 mod tests {
     use super::*;
     use crate::client::WeatherClient;
-    use crate::config::WeatherConfig;
+    use crate::config::{CircuitBreakerConfig, WeatherConfig};
     use rmcp::model::RawContent;
     use wiremock::{
         matchers::{method, path_regex},
@@ -265,6 +265,10 @@ mod tests {
             retry_max_attempts: 1,
             retry_min_wait_ms: 100,
             retry_max_wait_ms: 500,
+            circuit_breaker: CircuitBreakerConfig {
+                enabled: false, // Disable in tests to avoid state interference
+                ..Default::default()
+            },
         }
     }
 

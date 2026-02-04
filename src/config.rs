@@ -31,6 +31,8 @@ pub struct WeatherConfig {
     pub retry_max_attempts: u32,
     pub retry_min_wait_ms: u64,
     pub retry_max_wait_ms: u64,
+    #[serde(default)]
+    pub circuit_breaker: CircuitBreakerConfig,
 }
 
 impl WeatherConfig {
@@ -44,6 +46,63 @@ impl WeatherConfig {
 
     pub fn retry_max_wait(&self) -> Duration {
         Duration::from_millis(self.retry_max_wait_ms)
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CircuitBreakerConfig {
+    #[serde(default = "default_cb_enabled")]
+    pub enabled: bool,
+    #[serde(default = "default_cb_request_volume_threshold")]
+    pub request_volume_threshold: u64,
+    #[serde(default = "default_cb_failure_ratio")]
+    pub failure_ratio: f64,
+    #[serde(default = "default_cb_delay_ms")]
+    pub delay_ms: u64,
+    #[serde(default = "default_cb_half_open_requests")]
+    pub half_open_requests: u64,
+}
+
+fn default_cb_enabled() -> bool {
+    true
+}
+fn default_cb_request_volume_threshold() -> u64 {
+    10
+}
+fn default_cb_failure_ratio() -> f64 {
+    0.5
+}
+fn default_cb_delay_ms() -> u64 {
+    30000
+}
+fn default_cb_half_open_requests() -> u64 {
+    3
+}
+
+impl Default for CircuitBreakerConfig {
+    fn default() -> Self {
+        Self {
+            enabled: default_cb_enabled(),
+            request_volume_threshold: default_cb_request_volume_threshold(),
+            failure_ratio: default_cb_failure_ratio(),
+            delay_ms: default_cb_delay_ms(),
+            half_open_requests: default_cb_half_open_requests(),
+        }
+    }
+}
+
+impl CircuitBreakerConfig {
+    pub fn delay(&self) -> Duration {
+        Duration::from_millis(self.delay_ms)
+    }
+
+    pub fn to_breaker_config(&self) -> crate::common::CircuitBreakerConfig {
+        crate::common::CircuitBreakerConfig {
+            request_volume_threshold: self.request_volume_threshold,
+            failure_ratio: self.failure_ratio,
+            delay: self.delay(),
+            half_open_requests: self.half_open_requests,
+        }
     }
 }
 
@@ -126,6 +185,7 @@ mod tests {
             retry_max_attempts: 3,
             retry_min_wait_ms: 500,
             retry_max_wait_ms: 5000,
+            circuit_breaker: CircuitBreakerConfig::default(),
         };
         assert_eq!(config.timeout(), Duration::from_secs(10));
     }

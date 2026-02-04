@@ -5,6 +5,7 @@ use reqwest_tracing::TracingMiddleware;
 use std::time::{Duration, Instant};
 use tracing::instrument;
 
+use crate::common::{CircuitBreaker, CircuitBreakerError, CircuitState};
 use crate::config::WeatherConfig;
 
 use super::model::{ForecastResponse, LocationResponse, WeatherResponse};
@@ -29,6 +30,7 @@ pub struct WeatherClient {
     client: ClientWithMiddleware,
     base_url: String,
     api_key: String,
+    circuit_breaker: Option<CircuitBreaker>,
 }
 
 impl WeatherClient {
@@ -51,11 +53,26 @@ impl WeatherClient {
             .with(TracingMiddleware::default())
             .build();
 
+        let circuit_breaker = if config.circuit_breaker.enabled {
+            Some(CircuitBreaker::new(config.circuit_breaker.to_breaker_config()))
+        } else {
+            None
+        };
+
         Ok(Self {
             client,
             base_url: config.url.clone(),
             api_key: config.key.clone(),
+            circuit_breaker,
         })
+    }
+
+    /// Get the current circuit breaker state (for health checks / metrics).
+    pub async fn circuit_state(&self) -> Option<CircuitState> {
+        match &self.circuit_breaker {
+            Some(cb) => Some(cb.state().await),
+            None => None,
+        }
     }
 
     #[instrument(skip(self), fields(city = %city))]
@@ -69,19 +86,22 @@ impl WeatherClient {
             encode(&self.api_key)
         );
 
-        let response = self
-            .client
-            .get(&url)
-            .send()
-            .await
-            .context(format!("{} request failed", city))?;
+        self.execute_with_circuit_breaker(|| async {
+            let response = self
+                .client
+                .get(&url)
+                .send()
+                .await
+                .context(format!("{} request failed", city))?;
 
-        let response = check_response(response, city).await?;
+            let response = check_response(response, city).await?;
 
-        response
-            .json()
-            .await
-            .context("failed to parse weather response")
+            response
+                .json()
+                .await
+                .context("failed to parse weather response")
+        })
+        .await
     }
 
     #[instrument(skip(self), fields(city = %city, days = %days))]
@@ -97,19 +117,22 @@ impl WeatherClient {
             days
         );
 
-        let response = self
-            .client
-            .get(&url)
-            .send()
-            .await
-            .context(format!("{} request failed", city))?;
+        self.execute_with_circuit_breaker(|| async {
+            let response = self
+                .client
+                .get(&url)
+                .send()
+                .await
+                .context(format!("{} request failed", city))?;
 
-        let response = check_response(response, city).await?;
+            let response = check_response(response, city).await?;
 
-        response
-            .json()
-            .await
-            .context("failed to parse forecast response")
+            response
+                .json()
+                .await
+                .context("failed to parse forecast response")
+        })
+        .await
     }
 
     #[instrument(skip(self), fields(query = %query))]
@@ -123,21 +146,25 @@ impl WeatherClient {
             encode(&self.api_key)
         );
 
-        let response = self
-            .client
-            .get(&url)
-            .send()
-            .await
-            .context(format!("{} request failed", query))?;
+        self.execute_with_circuit_breaker(|| async {
+            let response = self
+                .client
+                .get(&url)
+                .send()
+                .await
+                .context(format!("{} request failed", query))?;
 
-        let response = check_response(response, query).await?;
+            let response = check_response(response, query).await?;
 
-        response
-            .json()
-            .await
-            .context("failed to parse location search response")
+            response
+                .json()
+                .await
+                .context("failed to parse location search response")
+        })
+        .await
     }
 
+    /// Health check bypasses circuit breaker to get actual API status.
     #[instrument(skip(self))]
     pub async fn health_check(&self) -> Result<u64> {
         let url = format!(
@@ -157,5 +184,24 @@ impl WeatherClient {
         let _ = check_response(response, "health_check").await?;
 
         Ok(start.elapsed().as_millis() as u64)
+    }
+
+    /// Execute a request with circuit breaker protection (if enabled).
+    async fn execute_with_circuit_breaker<F, Fut, T>(&self, f: F) -> Result<T>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = Result<T>>,
+    {
+        match &self.circuit_breaker {
+            Some(cb) => {
+                cb.call(f).await.map_err(|e| match e {
+                    CircuitBreakerError::CircuitOpen(err) => {
+                        anyhow::anyhow!("service unavailable: {}", err)
+                    }
+                    CircuitBreakerError::ServiceError(err) => err,
+                })
+            }
+            None => f().await,
+        }
     }
 }
