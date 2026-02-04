@@ -10,7 +10,7 @@ use tower_http::trace::TraceLayer;
 use rust_mcp_server::{
     client::WeatherClient,
     config::AppConfig,
-    health::{checks::HealthState, health_handler, live_handler, ready_handler},
+    health::{checks::HealthState, health_handler, live_handler, ready_handler, startup_handler},
     lifecycle::shutdown_signal,
     observability::{correlation_id_layer, init_metrics, init_tracing, metrics_handler},
     prompt::PromptProvider,
@@ -61,6 +61,7 @@ async fn main() -> Result<()> {
         .route("/health", get(health_handler))
         .route("/health/live", get(live_handler))
         .route("/health/ready", get(ready_handler))
+        .route("/health/started", get(startup_handler))
         .route("/metrics", get(metrics_handler))
         .layer(correlation_id_layer())
         .layer(TraceLayer::new_for_http())

@@ -12,7 +12,7 @@ use wiremock::{matchers::method, Mock, ResponseTemplate};
 
 use common::{sample_weather_response, setup_mock_server};
 use rust_mcp_server::health::{
-    checks::HealthState, health_handler, live_handler, ready_handler,
+    checks::HealthState, health_handler, live_handler, ready_handler, startup_handler,
 };
 
 fn create_test_router(state: HealthState) -> Router {
@@ -21,6 +21,7 @@ fn create_test_router(state: HealthState) -> Router {
         .route("/health", get(health_handler))
         .route("/health/live", get(live_handler))
         .route("/health/ready", get(ready_handler))
+        .route("/health/started", get(startup_handler))
         .with_state(state)
 }
 
@@ -60,6 +61,32 @@ async fn live_endpoint_returns_ok() {
         .oneshot(
             Request::builder()
                 .uri("/health/live")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    assert_eq!(body.as_ref(), b"OK");
+}
+
+#[tokio::test]
+async fn startup_endpoint_returns_ok() {
+    let (_mock_server, client) = setup_mock_server().await;
+    let state = HealthState {
+        weather_client: client,
+    };
+    let app = create_test_router(state);
+
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/health/started")
                 .body(Body::empty())
                 .unwrap(),
         )

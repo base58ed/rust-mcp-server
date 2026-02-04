@@ -32,6 +32,7 @@ cargo run
 | `/health` | Basic health check |
 | `/health/live` | Liveness probe |
 | `/health/ready` | Readiness probe (checks external dependencies) |
+| `/health/started` | Startup probe (for Kubernetes) |
 | `/metrics` | Prometheus metrics |
 
 ## MCP Tools

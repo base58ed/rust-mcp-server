@@ -47,6 +47,13 @@ pub async fn live_handler() -> impl IntoResponse {
     (StatusCode::OK, "OK")
 }
 
+/// Startup probe handler for Kubernetes.
+/// Returns OK once the server is running and accepting requests.
+/// K8s uses this to know when to start liveness/readiness probes.
+pub async fn startup_handler() -> impl IntoResponse {
+    (StatusCode::OK, "OK")
+}
+
 pub async fn ready_handler(State(state): State<HealthState>) -> impl IntoResponse {
     match state.weather_client.health_check().await {
         Ok(latency) => {
