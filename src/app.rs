@@ -125,7 +125,8 @@ async fn graceful_shutdown(timeout: Duration) {
 
     tokio::spawn(async move {
         tokio::time::sleep(timeout).await;
-        tracing::warn!("shutdown timeout exceeded, forcing exit");
-        std::process::exit(0);
+        tracing::error!("shutdown timeout exceeded, forcing exit");
+        eprintln!("shutdown timeout exceeded, forcing exit");
+        std::process::exit(1);
     });
 }
