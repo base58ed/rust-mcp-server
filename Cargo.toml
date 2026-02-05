@@ -39,17 +39,13 @@ config = { version = "0.15.19", features = ["toml"] }
 
 # Error handling
 anyhow = "1.0.100"
-thiserror = "2.0.18"
 
 # Utilities
-uuid = { version = "1.19.0", features = ["v4"] }
-chrono = { version = "0.4.43", features = ["serde"] }
 urlencoding = "2.1"
 
 [dev-dependencies]
 tokio-test = "0.4.5"
 wiremock = "0.6.5"
-testcontainers = "0.26.3"
 proptest = "1.9.0"
 
 [[bin]]

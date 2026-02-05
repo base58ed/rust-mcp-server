@@ -149,12 +149,25 @@ impl McpMetrics {
     }
 }
 
-/// Estimate the size of a value by serializing it to JSON.
-/// Returns 0 if serialization fails.
+/// Estimate the JSON-serialized size without allocating the full string.
 fn estimate_size<T: Serialize>(value: &T) -> u64 {
-    serde_json::to_string(value)
-        .map(|s| s.len() as u64)
-        .unwrap_or(0)
+    struct CountingWriter(u64);
+
+    impl std::io::Write for CountingWriter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0 += buf.len() as u64;
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let mut writer = CountingWriter(0);
+    match serde_json::to_writer(&mut writer, value) {
+        Ok(()) => writer.0,
+        Err(_) => 0,
+    }
 }
 
 impl Default for McpMetrics {

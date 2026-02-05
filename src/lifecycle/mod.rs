@@ -1,3 +1,3 @@
 pub mod shutdown;
 
-pub use shutdown::{GracefulShutdown, shutdown_signal};
+pub use shutdown::shutdown_signal;

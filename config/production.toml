@@ -3,6 +3,7 @@ port = 8181
 
 [observability]
 otel_enabled = true
+metrics_enabled = true
 log_level = "info"
 log_format = "json"
 

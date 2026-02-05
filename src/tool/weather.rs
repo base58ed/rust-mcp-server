@@ -78,6 +78,13 @@ impl WeatherTools {
         }
     }
 
+    fn validation_err(&self, tool: &str, message: &str) -> CallToolResult {
+        let result = ToolCallResult::error("VALIDATION", message);
+        self.metrics
+            .record_payload_bytes_serializable(tool, "response", &result);
+        result
+    }
+
     /// Test helper: call get_current_weather tool directly
     #[cfg(test)]
     pub async fn get_current_weather(
@@ -209,22 +216,14 @@ impl WeatherTools {
         self.metrics
             .record_payload_bytes_serializable(TOOL_NAME, "request", &req);
 
-        // Validate input
         if req.city.trim().is_empty() {
-            let result = ToolCallResult::error("VALIDATION_ERROR", "City is required");
-            self.metrics
-                .record_payload_bytes_serializable(TOOL_NAME, "response", &result);
-            return Ok(result);
+            return Ok(self.validation_err(TOOL_NAME, "City is required"));
         }
-
         if req.city.len() > MAX_INPUT_LEN {
-            let result = ToolCallResult::error(
-                "VALIDATION_ERROR",
+            return Ok(self.validation_err(
+                TOOL_NAME,
                 &format!("City name exceeds maximum length of {MAX_INPUT_LEN} characters"),
-            );
-            self.metrics
-                .record_payload_bytes_serializable(TOOL_NAME, "response", &result);
-            return Ok(result);
+            ));
         }
 
         let unit = if req.unit.eq_ignore_ascii_case("fahrenheit") {
@@ -270,22 +269,14 @@ impl WeatherTools {
         self.metrics
             .record_payload_bytes_serializable(TOOL_NAME, "request", &req);
 
-        // Validate input
         if req.city.trim().is_empty() {
-            let result = ToolCallResult::error("VALIDATION_ERROR", "City is required");
-            self.metrics
-                .record_payload_bytes_serializable(TOOL_NAME, "response", &result);
-            return Ok(result);
+            return Ok(self.validation_err(TOOL_NAME, "City is required"));
         }
-
         if req.city.len() > MAX_INPUT_LEN {
-            let result = ToolCallResult::error(
-                "VALIDATION_ERROR",
+            return Ok(self.validation_err(
+                TOOL_NAME,
                 &format!("City name exceeds maximum length of {MAX_INPUT_LEN} characters"),
-            );
-            self.metrics
-                .record_payload_bytes_serializable(TOOL_NAME, "response", &result);
-            return Ok(result);
+            ));
         }
 
         let days = req.days.clamp(1, 7);
@@ -332,32 +323,20 @@ impl WeatherTools {
         self.metrics
             .record_payload_bytes_serializable(TOOL_NAME, "request", &req);
 
-        // Validate input
         if req.query.trim().is_empty() {
-            let result = ToolCallResult::error("VALIDATION_ERROR", "Search query is required");
-            self.metrics
-                .record_payload_bytes_serializable(TOOL_NAME, "response", &result);
-            return Ok(result);
+            return Ok(self.validation_err(TOOL_NAME, "Search query is required"));
         }
-
         if req.query.len() < 2 {
-            let result = ToolCallResult::error(
-                "VALIDATION_ERROR",
+            return Ok(self.validation_err(
+                TOOL_NAME,
                 "Search query must be at least 2 characters",
-            );
-            self.metrics
-                .record_payload_bytes_serializable(TOOL_NAME, "response", &result);
-            return Ok(result);
+            ));
         }
-
         if req.query.len() > MAX_INPUT_LEN {
-            let result = ToolCallResult::error(
-                "VALIDATION_ERROR",
+            return Ok(self.validation_err(
+                TOOL_NAME,
                 &format!("Search query exceeds maximum length of {MAX_INPUT_LEN} characters"),
-            );
-            self.metrics
-                .record_payload_bytes_serializable(TOOL_NAME, "response", &result);
-            return Ok(result);
+            ));
         }
 
         let api_result = self
@@ -540,7 +519,7 @@ mod tests {
 
         let json = extract_json(result.unwrap());
         assert!(!json["success"].as_bool().unwrap());
-        assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
+        assert_eq!(json["error"]["code"], "VALIDATION");
 
         // Verify no HTTP call was made
         assert_eq!(mock_server.received_requests().await.unwrap().len(), 0);
@@ -561,7 +540,7 @@ mod tests {
 
         let json = extract_json(result.unwrap());
         assert!(!json["success"].as_bool().unwrap());
-        assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
+        assert_eq!(json["error"]["code"], "VALIDATION");
         assert!(json["error"]["message"]
             .as_str()
             .unwrap()
@@ -686,7 +665,7 @@ mod tests {
 
         let json = extract_json(result.unwrap());
         assert!(!json["success"].as_bool().unwrap());
-        assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
+        assert_eq!(json["error"]["code"], "VALIDATION");
     }
 
     #[tokio::test]
@@ -705,7 +684,7 @@ mod tests {
 
         let json = extract_json(result.unwrap());
         assert!(!json["success"].as_bool().unwrap());
-        assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
+        assert_eq!(json["error"]["code"], "VALIDATION");
     }
 
     #[tokio::test]
@@ -748,7 +727,7 @@ mod tests {
 
         let json = extract_json(result.unwrap());
         assert!(!json["success"].as_bool().unwrap());
-        assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
+        assert_eq!(json["error"]["code"], "VALIDATION");
     }
 
     #[tokio::test]
@@ -765,7 +744,7 @@ mod tests {
 
         let json = extract_json(result.unwrap());
         assert!(!json["success"].as_bool().unwrap());
-        assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
+        assert_eq!(json["error"]["code"], "VALIDATION");
         assert!(
             json["error"]["message"]
                 .as_str()
@@ -788,7 +767,7 @@ mod tests {
 
         let json = extract_json(result.unwrap());
         assert!(!json["success"].as_bool().unwrap());
-        assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
+        assert_eq!(json["error"]["code"], "VALIDATION");
     }
 
     #[tokio::test]
@@ -805,7 +784,7 @@ mod tests {
 
         let json = extract_json(result.unwrap());
         assert!(!json["success"].as_bool().unwrap());
-        assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
+        assert_eq!(json["error"]["code"], "VALIDATION");
         assert!(json["error"]["message"]
             .as_str()
             .unwrap()

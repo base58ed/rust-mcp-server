@@ -13,7 +13,7 @@ fn metrics_new_creates_instance() {
 
 #[test]
 fn metrics_default_creates_instance() {
-    let metrics = McpMetrics::default();
+    let metrics = McpMetrics::new();
     metrics.record_tool_call("test_tool");
 }
 

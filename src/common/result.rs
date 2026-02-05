@@ -23,7 +23,7 @@ impl Failure {
     }
 
     pub fn validation(message: impl Into<String>) -> Self {
-        Self::new("VALIDATION_ERROR", message)
+        Self::new("VALIDATION", message)
     }
 
     pub fn not_found(message: impl Into<String>) -> Self {
@@ -113,15 +113,13 @@ impl<T: Serialize> ToolResult<T> {
             success: false,
             data: None,
             error: Some(ErrorInfo {
-                code: "ERROR".to_string(),
+                code: "INTERNAL_ERROR".to_string(),
                 message,
                 cause: None,
             }),
         }
     }
-}
 
-impl<T: Serialize> ToolResult<T> {
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).unwrap_or_else(|_| r#"{"success":false,"error":{"code":"SERIALIZATION_ERROR","message":"Failed to serialize result"}}"#.to_string())
     }

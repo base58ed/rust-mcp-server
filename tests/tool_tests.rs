@@ -20,21 +20,21 @@ fn tool_result_ok_serializes_correctly() {
 
 #[test]
 fn tool_result_error_serializes_correctly() {
-    let result = ToolResult::<()>::error("VALIDATION_ERROR", "City is required");
+    let result = ToolResult::<()>::error("VALIDATION", "City is required");
 
     let json = result.to_json();
     let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
 
     assert_eq!(parsed["success"], false);
     assert!(parsed.get("data").is_none() || parsed["data"].is_null());
-    assert_eq!(parsed["error"]["code"], "VALIDATION_ERROR");
+    assert_eq!(parsed["error"]["code"], "VALIDATION");
     assert_eq!(parsed["error"]["message"], "City is required");
 }
 
 #[test]
 fn failure_validation_creates_correct_code() {
     let failure = Failure::validation("Invalid input");
-    assert_eq!(failure.code, "VALIDATION_ERROR");
+    assert_eq!(failure.code, "VALIDATION");
     assert_eq!(failure.message, "Invalid input");
 }
 
@@ -59,5 +59,5 @@ fn failure_with_cause_adds_cause() {
 #[test]
 fn failure_display_formats_correctly() {
     let failure = Failure::validation("Bad input");
-    assert_eq!(format!("{}", failure), "[VALIDATION_ERROR] Bad input");
+    assert_eq!(format!("{}", failure), "[VALIDATION] Bad input");
 }

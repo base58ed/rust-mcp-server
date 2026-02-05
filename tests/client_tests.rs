@@ -103,9 +103,7 @@ async fn health_check_success() {
         .await;
 
     let result = client.health_check().await;
-    assert!(result.is_ok());
-    // latency can be 0ms with instant mock responses
-    assert!(result.unwrap() >= 0);
+    let _latency = result.expect("health check should succeed");
 }
 
 #[tokio::test]

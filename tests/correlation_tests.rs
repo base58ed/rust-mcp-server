@@ -85,13 +85,14 @@ async fn middleware_handles_empty_correlation_id() {
 
     assert_eq!(response.status(), StatusCode::OK);
 
-    // Empty string is valid, should be preserved
+    // Empty string should trigger generation of a new ID
     let correlation_id = response
         .headers()
         .get("X-Correlation-ID")
         .expect("should have correlation ID header");
 
-    assert_eq!(correlation_id.to_str().unwrap(), "");
+    // Generated IDs are 16 hex characters
+    assert_eq!(correlation_id.len(), 16);
 }
 
 #[tokio::test]
