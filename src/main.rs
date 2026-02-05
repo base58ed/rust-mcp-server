@@ -7,7 +7,7 @@ use rust_mcp_server::{App, AppConfig, init_observability, run};
 async fn main() -> Result<()> {
     let config = AppConfig::load().context("failed to load configuration")?;
 
-    init_observability(&config)?;
+    let _otel_guard = init_observability(&config)?;
 
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),

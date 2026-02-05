@@ -84,12 +84,19 @@ impl App {
 }
 
 /// Initialize observability (tracing and metrics).
-pub fn init_observability(config: &AppConfig) -> Result<()> {
-    let _tracer_provider =
+///
+/// Returns the tracer provider which must be kept alive for the program lifetime
+/// to ensure OTLP spans are exported.
+pub fn init_observability(config: &AppConfig) -> Result<OtelGuard> {
+    let tracer_provider =
         init_tracing(&config.observability).context("failed to initialize tracing")?;
     init_metrics(&config.observability).context("failed to initialize metrics")?;
-    Ok(())
+    Ok(OtelGuard(tracer_provider))
 }
+
+/// Keeps the `SdkTracerProvider` alive so the OTLP export pipeline stays open.
+/// Drop flushes pending spans.
+pub struct OtelGuard(#[allow(dead_code)] Option<opentelemetry_sdk::trace::SdkTracerProvider>);
 
 /// Run the server with graceful shutdown.
 pub async fn run(app: App) -> Result<()> {

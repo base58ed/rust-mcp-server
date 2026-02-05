@@ -9,7 +9,7 @@ pub mod prompt;
 pub mod resource;
 pub mod tool;
 
-pub use app::{App, init_observability, run};
+pub use app::{App, OtelGuard, init_observability, run};
 pub use client::WeatherClient;
 pub use config::AppConfig;
 pub use tool::WeatherTools;
