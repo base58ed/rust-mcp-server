@@ -109,14 +109,13 @@ impl<T: Serialize> ToolResult<T> {
 
     pub fn from_anyhow(err: anyhow::Error) -> ToolResult<()> {
         let message = err.to_string();
-        let cause = err.source().map(|e| e.to_string());
         ToolResult {
             success: false,
             data: None,
             error: Some(ErrorInfo {
                 code: "ERROR".to_string(),
                 message,
-                cause,
+                cause: None,
             }),
         }
     }

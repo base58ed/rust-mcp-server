@@ -17,8 +17,6 @@ use crate::{
     health::{checks::HealthState, health_handler, live_handler, ready_handler, startup_handler},
     lifecycle::shutdown_signal,
     observability::{correlation_id_layer, init_metrics, init_tracing, metrics_handler},
-    prompt::PromptProvider,
-    resource::ResourceProvider,
     tool::WeatherTools,
 };
 
@@ -43,9 +41,7 @@ impl App {
 
     /// Build the Axum router with all routes and middleware.
     pub fn router(&self) -> Router {
-        let weather_tools = WeatherTools::new(self.weather_client.clone());
-        let _resource_provider = ResourceProvider::new(self.config.server.port);
-        let _prompt_provider = PromptProvider::new();
+        let weather_tools = WeatherTools::new(self.weather_client.clone(), self.config.server.port);
 
         let weather_tools_clone = weather_tools.clone();
         let streamable_http = StreamableHttpService::new(

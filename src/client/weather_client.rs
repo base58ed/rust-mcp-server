@@ -1,7 +1,6 @@
 use anyhow::{Context, Result, bail};
 use reqwest_middleware::{ClientBuilder, ClientWithMiddleware};
 use reqwest_retry::{RetryTransientMiddleware, policies::ExponentialBackoff};
-use reqwest_tracing::TracingMiddleware;
 use std::time::{Duration, Instant};
 use tracing::instrument;
 
@@ -50,7 +49,6 @@ impl WeatherClient {
 
         let client = ClientBuilder::new(reqwest_client)
             .with(RetryTransientMiddleware::new_with_policy(retry_policy))
-            .with(TracingMiddleware::default())
             .build();
 
         let circuit_breaker = if config.circuit_breaker.enabled {

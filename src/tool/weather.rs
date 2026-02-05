@@ -1,17 +1,27 @@
 use rmcp::{
     ErrorData as McpError, ServerHandler,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
-    model::{CallToolResult, ServerCapabilities, ServerInfo},
+    model::{
+        Annotated, CallToolResult, GetPromptRequestParam, GetPromptResult,
+        ListPromptsResult, ListResourcesResult, PaginatedRequestParam,
+        ReadResourceRequestParam, ReadResourceResult, ServerCapabilities, ServerInfo,
+    },
+    service::RequestContext,
     schemars, tool, tool_handler, tool_router,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::client::WeatherClient;
 use crate::client::model::{ForecastResult, LocationResult, WeatherResult};
 use crate::observability::McpMetrics;
+use crate::prompt::PromptProvider;
+use crate::resource::ResourceProvider;
 
 use super::result::ToolCallResult;
+
+const MAX_INPUT_LEN: usize = 200;
 
 #[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct GetWeatherRequest {
@@ -53,14 +63,18 @@ pub struct WeatherTools {
     client: Arc<WeatherClient>,
     metrics: McpMetrics,
     tool_router: ToolRouter<Self>,
+    resource_provider: ResourceProvider,
+    prompt_provider: PromptProvider,
 }
 
 impl WeatherTools {
-    pub fn new(client: Arc<WeatherClient>) -> Self {
+    pub fn new(client: Arc<WeatherClient>, server_port: u16) -> Self {
         Self {
             client,
             metrics: McpMetrics::new(),
             tool_router: Self::tool_router(),
+            resource_provider: ResourceProvider::new(server_port),
+            prompt_provider: PromptProvider::new(),
         }
     }
 
@@ -97,9 +111,86 @@ impl ServerHandler for WeatherTools {
                 "Weather MCP server providing current weather, forecasts, and location search"
                     .into(),
             ),
-            capabilities: ServerCapabilities::builder().enable_tools().build(),
+            capabilities: ServerCapabilities::builder()
+                .enable_tools()
+                .enable_resources()
+                .enable_prompts()
+                .build(),
             ..Default::default()
         }
+    }
+
+    fn list_resources(
+        &self,
+        _request: Option<PaginatedRequestParam>,
+        _context: RequestContext<rmcp::RoleServer>,
+    ) -> impl std::future::Future<Output = Result<ListResourcesResult, McpError>> + Send + '_ {
+        let resources = self
+            .resource_provider
+            .list_resources()
+            .into_iter()
+            .map(|r| Annotated { raw: r, annotations: None })
+            .collect();
+        std::future::ready(Ok(ListResourcesResult {
+            resources,
+            ..Default::default()
+        }))
+    }
+
+    fn read_resource(
+        &self,
+        request: ReadResourceRequestParam,
+        _context: RequestContext<rmcp::RoleServer>,
+    ) -> impl std::future::Future<Output = Result<ReadResourceResult, McpError>> + Send + '_ {
+        let result = match self.resource_provider.read_resource(&request.uri) {
+            Some(contents) => Ok(ReadResourceResult {
+                contents: vec![contents],
+            }),
+            None => Err(McpError::invalid_request(
+                format!("resource not found: {}", request.uri),
+                None,
+            )),
+        };
+        std::future::ready(result)
+    }
+
+    fn list_prompts(
+        &self,
+        _request: Option<PaginatedRequestParam>,
+        _context: RequestContext<rmcp::RoleServer>,
+    ) -> impl std::future::Future<Output = Result<ListPromptsResult, McpError>> + Send + '_ {
+        std::future::ready(Ok(ListPromptsResult {
+            prompts: self.prompt_provider.list_prompts(),
+            ..Default::default()
+        }))
+    }
+
+    fn get_prompt(
+        &self,
+        request: GetPromptRequestParam,
+        _context: RequestContext<rmcp::RoleServer>,
+    ) -> impl std::future::Future<Output = Result<GetPromptResult, McpError>> + Send + '_ {
+        let args: HashMap<String, String> = request
+            .arguments
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(k, v)| {
+                let s = match v {
+                    serde_json::Value::String(s) => s,
+                    other => other.to_string(),
+                };
+                (k, s)
+            })
+            .collect();
+
+        let result = match self.prompt_provider.get_prompt(&request.name, &args) {
+            Some(prompt) => Ok(prompt),
+            None => Err(McpError::invalid_request(
+                format!("prompt not found: {}", request.name),
+                None,
+            )),
+        };
+        std::future::ready(result)
     }
 }
 
@@ -121,6 +212,16 @@ impl WeatherTools {
         // Validate input
         if req.city.trim().is_empty() {
             let result = ToolCallResult::error("VALIDATION_ERROR", "City is required");
+            self.metrics
+                .record_payload_bytes_serializable(TOOL_NAME, "response", &result);
+            return Ok(result);
+        }
+
+        if req.city.len() > MAX_INPUT_LEN {
+            let result = ToolCallResult::error(
+                "VALIDATION_ERROR",
+                &format!("City name exceeds maximum length of {MAX_INPUT_LEN} characters"),
+            );
             self.metrics
                 .record_payload_bytes_serializable(TOOL_NAME, "response", &result);
             return Ok(result);
@@ -172,6 +273,16 @@ impl WeatherTools {
         // Validate input
         if req.city.trim().is_empty() {
             let result = ToolCallResult::error("VALIDATION_ERROR", "City is required");
+            self.metrics
+                .record_payload_bytes_serializable(TOOL_NAME, "response", &result);
+            return Ok(result);
+        }
+
+        if req.city.len() > MAX_INPUT_LEN {
+            let result = ToolCallResult::error(
+                "VALIDATION_ERROR",
+                &format!("City name exceeds maximum length of {MAX_INPUT_LEN} characters"),
+            );
             self.metrics
                 .record_payload_bytes_serializable(TOOL_NAME, "response", &result);
             return Ok(result);
@@ -233,6 +344,16 @@ impl WeatherTools {
             let result = ToolCallResult::error(
                 "VALIDATION_ERROR",
                 "Search query must be at least 2 characters",
+            );
+            self.metrics
+                .record_payload_bytes_serializable(TOOL_NAME, "response", &result);
+            return Ok(result);
+        }
+
+        if req.query.len() > MAX_INPUT_LEN {
+            let result = ToolCallResult::error(
+                "VALIDATION_ERROR",
+                &format!("Search query exceeds maximum length of {MAX_INPUT_LEN} characters"),
             );
             self.metrics
                 .record_payload_bytes_serializable(TOOL_NAME, "response", &result);
@@ -363,7 +484,7 @@ mod tests {
             .mount(&mock_server)
             .await;
 
-        let tools = WeatherTools::new(client);
+        let tools = WeatherTools::new(client, 8181);
         let req = GetWeatherRequest {
             city: "London".to_string(),
             unit: "celsius".to_string(),
@@ -389,7 +510,7 @@ mod tests {
             .mount(&mock_server)
             .await;
 
-        let tools = WeatherTools::new(client);
+        let tools = WeatherTools::new(client, 8181);
         let req = GetWeatherRequest {
             city: "London".to_string(),
             unit: "fahrenheit".to_string(),
@@ -407,7 +528,7 @@ mod tests {
     #[tokio::test]
     async fn get_current_weather_empty_city_returns_validation_error() {
         let (mock_server, client) = setup_mock_server().await;
-        let tools = WeatherTools::new(client);
+        let tools = WeatherTools::new(client, 8181);
 
         let req = GetWeatherRequest {
             city: "   ".to_string(),
@@ -426,6 +547,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn get_current_weather_too_long_city_returns_validation_error() {
+        let (mock_server, client) = setup_mock_server().await;
+        let tools = WeatherTools::new(client, 8181);
+
+        let req = GetWeatherRequest {
+            city: "A".repeat(201),
+            unit: "celsius".to_string(),
+        };
+
+        let result = tools.get_current_weather(req).await;
+        assert!(result.is_ok());
+
+        let json = extract_json(result.unwrap());
+        assert!(!json["success"].as_bool().unwrap());
+        assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
+        assert!(json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("maximum length"));
+
+        assert_eq!(mock_server.received_requests().await.unwrap().len(), 0);
+    }
+
+    #[tokio::test]
     async fn get_current_weather_api_error() {
         let (mock_server, client) = setup_mock_server().await;
 
@@ -437,7 +582,7 @@ mod tests {
             .mount(&mock_server)
             .await;
 
-        let tools = WeatherTools::new(client);
+        let tools = WeatherTools::new(client, 8181);
         let req = GetWeatherRequest {
             city: "InvalidCity123".to_string(),
             unit: "celsius".to_string(),
@@ -461,7 +606,7 @@ mod tests {
             .mount(&mock_server)
             .await;
 
-        let tools = WeatherTools::new(client);
+        let tools = WeatherTools::new(client, 8181);
         let req = GetForecastRequest {
             city: "London".to_string(),
             days: 3,
@@ -487,7 +632,7 @@ mod tests {
             .mount(&mock_server)
             .await;
 
-        let tools = WeatherTools::new(client);
+        let tools = WeatherTools::new(client, 8181);
         let req = GetForecastRequest {
             city: "London".to_string(),
             days: 100, // Should be clamped to 7
@@ -511,7 +656,7 @@ mod tests {
             .mount(&mock_server)
             .await;
 
-        let tools = WeatherTools::new(client);
+        let tools = WeatherTools::new(client, 8181);
         let req = GetForecastRequest {
             city: "London".to_string(),
             days: 0, // Should be clamped to 1
@@ -528,10 +673,29 @@ mod tests {
     #[tokio::test]
     async fn get_forecast_empty_city_returns_validation_error() {
         let (_mock_server, client) = setup_mock_server().await;
-        let tools = WeatherTools::new(client);
+        let tools = WeatherTools::new(client, 8181);
 
         let req = GetForecastRequest {
             city: "".to_string(),
+            days: 3,
+            unit: "celsius".to_string(),
+        };
+
+        let result = tools.get_forecast(req).await;
+        assert!(result.is_ok());
+
+        let json = extract_json(result.unwrap());
+        assert!(!json["success"].as_bool().unwrap());
+        assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
+    }
+
+    #[tokio::test]
+    async fn get_forecast_too_long_city_returns_validation_error() {
+        let (_mock_server, client) = setup_mock_server().await;
+        let tools = WeatherTools::new(client, 8181);
+
+        let req = GetForecastRequest {
+            city: "B".repeat(201),
             days: 3,
             unit: "celsius".to_string(),
         };
@@ -554,7 +718,7 @@ mod tests {
             .mount(&mock_server)
             .await;
 
-        let tools = WeatherTools::new(client);
+        let tools = WeatherTools::new(client, 8181);
         let req = SearchLocationsRequest {
             query: "London".to_string(),
         };
@@ -573,7 +737,7 @@ mod tests {
     #[tokio::test]
     async fn search_locations_empty_query_returns_validation_error() {
         let (_mock_server, client) = setup_mock_server().await;
-        let tools = WeatherTools::new(client);
+        let tools = WeatherTools::new(client, 8181);
 
         let req = SearchLocationsRequest {
             query: "".to_string(),
@@ -590,7 +754,7 @@ mod tests {
     #[tokio::test]
     async fn search_locations_short_query_returns_validation_error() {
         let (_mock_server, client) = setup_mock_server().await;
-        let tools = WeatherTools::new(client);
+        let tools = WeatherTools::new(client, 8181);
 
         let req = SearchLocationsRequest {
             query: "L".to_string(),
@@ -613,7 +777,7 @@ mod tests {
     #[tokio::test]
     async fn search_locations_whitespace_only_returns_validation_error() {
         let (_mock_server, client) = setup_mock_server().await;
-        let tools = WeatherTools::new(client);
+        let tools = WeatherTools::new(client, 8181);
 
         let req = SearchLocationsRequest {
             query: "   ".to_string(),
@@ -625,5 +789,26 @@ mod tests {
         let json = extract_json(result.unwrap());
         assert!(!json["success"].as_bool().unwrap());
         assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
+    }
+
+    #[tokio::test]
+    async fn search_locations_too_long_query_returns_validation_error() {
+        let (_mock_server, client) = setup_mock_server().await;
+        let tools = WeatherTools::new(client, 8181);
+
+        let req = SearchLocationsRequest {
+            query: "C".repeat(201),
+        };
+
+        let result = tools.search_locations(req).await;
+        assert!(result.is_ok());
+
+        let json = extract_json(result.unwrap());
+        assert!(!json["success"].as_bool().unwrap());
+        assert_eq!(json["error"]["code"], "VALIDATION_ERROR");
+        assert!(json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("maximum length"));
     }
 }
