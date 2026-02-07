@@ -116,37 +116,6 @@ impl McpMetrics {
         self.record_tool_duration(tool, start.elapsed());
         result
     }
-
-    /// Time an async operation with payload tracking for both request and response.
-    /// Uses JSON serialization to estimate payload size (proxy for token consumption).
-    pub async fn timed_async_with_payload<F, Fut, Req, Res>(
-        &self,
-        tool: &str,
-        request: &Req,
-        f: F,
-    ) -> Res
-    where
-        F: FnOnce() -> Fut,
-        Fut: std::future::Future<Output = Res>,
-        Req: Serialize,
-        Res: Serialize,
-    {
-        // Record request payload size
-        let request_size = estimate_size(request);
-        self.record_payload_bytes(tool, "request", request_size);
-
-        // Execute and time the operation
-        self.record_tool_call(tool);
-        let start = Instant::now();
-        let result = f().await;
-        self.record_tool_duration(tool, start.elapsed());
-
-        // Record response payload size
-        let response_size = estimate_size(&result);
-        self.record_payload_bytes(tool, "response", response_size);
-
-        result
-    }
 }
 
 /// Estimate the JSON-serialized size without allocating the full string.

@@ -117,33 +117,3 @@ fn metrics_record_payload_bytes_serializable_does_not_panic() {
     // Should not panic and should estimate size correctly
     metrics.record_payload_bytes_serializable("test_tool", "request", &request);
 }
-
-#[tokio::test]
-async fn metrics_timed_async_with_payload_tracks_sizes() {
-    let metrics = McpMetrics::new();
-
-    #[derive(Serialize)]
-    struct TestRequest {
-        query: String,
-    }
-
-    #[derive(Serialize)]
-    struct TestResponse {
-        results: Vec<String>,
-    }
-
-    let request = TestRequest {
-        query: "London".to_string(),
-    };
-
-    let response = metrics
-        .timed_async_with_payload("test_tool", &request, || async {
-            TestResponse {
-                results: vec!["London, UK".to_string(), "London, CA".to_string()],
-            }
-        })
-        .await;
-
-    // Should return the response
-    assert_eq!(response.results.len(), 2);
-}
