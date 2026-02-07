@@ -15,12 +15,7 @@ pub struct AppConfig {
 pub struct ServerConfig {
     pub host: String,
     pub port: u16,
-    #[serde(default = "default_cors_origins")]
     pub cors_origins: String,
-}
-
-fn default_cors_origins() -> String {
-    "*".to_string()
 }
 
 impl ServerConfig {
