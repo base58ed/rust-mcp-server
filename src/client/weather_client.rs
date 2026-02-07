@@ -8,6 +8,7 @@ use crate::common::{CircuitBreaker, CircuitBreakerError, CircuitState};
 use crate::config::WeatherConfig;
 
 use super::model::{ForecastResponse, LocationResponse, WeatherResponse};
+use super::{CityName, ForecastDays, SearchQuery};
 
 /// Checks HTTP response status and returns error with body context on failure.
 async fn check_response(response: reqwest::Response, context: &str) -> Result<reqwest::Response> {
@@ -70,22 +71,20 @@ impl WeatherClient {
         }
     }
 
-    #[instrument(skip(self), fields(city = %city))]
-    pub async fn get_current_weather(&self, city: &str) -> Result<WeatherResponse> {
-        debug_assert!(!city.trim().is_empty(), "city must not be empty");
-
+    #[instrument(skip(self), fields(city = %city.as_str()))]
+    pub async fn get_current_weather(&self, city: &CityName) -> Result<WeatherResponse> {
         let url = format!("{}/v1/current.json", self.base_url);
 
         self.execute_with_circuit_breaker(|| async {
             let response = self
                 .client
                 .get(&url)
-                .query(&[("q", city), ("key", &self.api_key)])
+                .query(&[("q", city.as_str()), ("key", &self.api_key)])
                 .send()
                 .await
-                .context(format!("{} request failed", city))?;
+                .context(format!("{} request failed", city.as_str()))?;
 
-            let response = check_response(response, city).await?;
+            let response = check_response(response, city.as_str()).await?;
 
             response
                 .json()
@@ -95,24 +94,29 @@ impl WeatherClient {
         .await
     }
 
-    #[instrument(skip(self), fields(city = %city, days = %days))]
-    pub async fn get_forecast(&self, city: &str, days: u32) -> Result<ForecastResponse> {
-        debug_assert!(!city.trim().is_empty(), "city must not be empty");
-        debug_assert!((1..=7).contains(&days), "days must be 1-7, got {}", days);
-
+    #[instrument(skip(self), fields(city = %city.as_str(), days = %days.value()))]
+    pub async fn get_forecast(
+        &self,
+        city: &CityName,
+        days: ForecastDays,
+    ) -> Result<ForecastResponse> {
         let url = format!("{}/v1/forecast.json", self.base_url);
-        let days_str = days.to_string();
+        let days_str = days.value().to_string();
 
         self.execute_with_circuit_breaker(|| async {
             let response = self
                 .client
                 .get(&url)
-                .query(&[("q", city), ("key", &self.api_key), ("days", &days_str)])
+                .query(&[
+                    ("q", city.as_str()),
+                    ("key", &self.api_key),
+                    ("days", &days_str),
+                ])
                 .send()
                 .await
-                .context(format!("{} request failed", city))?;
+                .context(format!("{} request failed", city.as_str()))?;
 
-            let response = check_response(response, city).await?;
+            let response = check_response(response, city.as_str()).await?;
 
             response
                 .json()
@@ -122,22 +126,20 @@ impl WeatherClient {
         .await
     }
 
-    #[instrument(skip(self), fields(query = %query))]
-    pub async fn search_locations(&self, query: &str) -> Result<Vec<LocationResponse>> {
-        debug_assert!(query.len() >= 2, "query must be at least 2 chars");
-
+    #[instrument(skip(self), fields(query = %query.as_str()))]
+    pub async fn search_locations(&self, query: &SearchQuery) -> Result<Vec<LocationResponse>> {
         let url = format!("{}/v1/search.json", self.base_url);
 
         self.execute_with_circuit_breaker(|| async {
             let response = self
                 .client
                 .get(&url)
-                .query(&[("q", query), ("key", &self.api_key)])
+                .query(&[("q", query.as_str()), ("key", &self.api_key)])
                 .send()
                 .await
-                .context(format!("{} request failed", query))?;
+                .context(format!("{} request failed", query.as_str()))?;
 
-            let response = check_response(response, query).await?;
+            let response = check_response(response, query.as_str()).await?;
 
             response
                 .json()

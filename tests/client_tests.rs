@@ -1,5 +1,6 @@
 mod common;
 
+use rust_mcp_server::client::{CityName, ForecastDays, SearchQuery};
 use wiremock::{
     Mock, ResponseTemplate,
     matchers::{method, path, query_param},
@@ -21,7 +22,8 @@ async fn get_current_weather_success() {
         .mount(&mock_server)
         .await;
 
-    let result = client.get_current_weather("London").await;
+    let city = CityName::new("London").unwrap();
+    let result = client.get_current_weather(&city).await;
     assert!(result.is_ok());
 
     let weather = result.unwrap();
@@ -45,7 +47,8 @@ async fn get_current_weather_not_found() {
         .mount(&mock_server)
         .await;
 
-    let result = client.get_current_weather("InvalidCity123").await;
+    let city = CityName::new("InvalidCity123").unwrap();
+    let result = client.get_current_weather(&city).await;
     assert!(result.is_err());
     assert!(result.unwrap_err().to_string().contains("400"));
 }
@@ -62,7 +65,8 @@ async fn get_forecast_success() {
         .mount(&mock_server)
         .await;
 
-    let result = client.get_forecast("London", 3).await;
+    let city = CityName::new("London").unwrap();
+    let result = client.get_forecast(&city, ForecastDays::new(3)).await;
     assert!(result.is_ok());
 
     let forecast = result.unwrap();
@@ -82,7 +86,8 @@ async fn search_locations_success() {
         .mount(&mock_server)
         .await;
 
-    let result = client.search_locations("London").await;
+    let query = SearchQuery::new("London").unwrap();
+    let result = client.search_locations(&query).await;
     assert!(result.is_ok());
 
     let locations = result.unwrap();

@@ -2,26 +2,25 @@ use rmcp::{
     ErrorData as McpError, ServerHandler,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
     model::{
-        Annotated, CallToolResult, GetPromptRequestParam, GetPromptResult,
-        ListPromptsResult, ListResourcesResult, PaginatedRequestParam,
-        ReadResourceRequestParam, ReadResourceResult, ServerCapabilities, ServerInfo,
+        Annotated, CallToolResult, GetPromptRequestParam, GetPromptResult, ListPromptsResult,
+        ListResourcesResult, PaginatedRequestParam, ReadResourceRequestParam, ReadResourceResult,
+        ServerCapabilities, ServerInfo,
     },
+    schemars,
     service::RequestContext,
-    schemars, tool, tool_handler, tool_router,
+    tool, tool_handler, tool_router,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::client::WeatherClient;
 use crate::client::model::{ForecastResult, LocationResult, WeatherResult};
+use crate::client::{CityName, ForecastDays, SearchQuery, WeatherClient};
 use crate::observability::McpMetrics;
 use crate::prompt::PromptProvider;
 use crate::resource::ResourceProvider;
 
 use super::result::ToolCallResult;
-
-const MAX_INPUT_LEN: usize = 200;
 
 #[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct GetWeatherRequest {
@@ -136,7 +135,10 @@ impl ServerHandler for WeatherTools {
             .resource_provider
             .list_resources()
             .into_iter()
-            .map(|r| Annotated { raw: r, annotations: None })
+            .map(|r| Annotated {
+                raw: r,
+                annotations: None,
+            })
             .collect();
         std::future::ready(Ok(ListResourcesResult {
             resources,
@@ -216,15 +218,10 @@ impl WeatherTools {
         self.metrics
             .record_payload_bytes_serializable(TOOL_NAME, "request", &req);
 
-        if req.city.trim().is_empty() {
-            return Ok(self.validation_err(TOOL_NAME, "City is required"));
-        }
-        if req.city.len() > MAX_INPUT_LEN {
-            return Ok(self.validation_err(
-                TOOL_NAME,
-                &format!("City name exceeds maximum length of {MAX_INPUT_LEN} characters"),
-            ));
-        }
+        let city = match CityName::new(&req.city) {
+            Ok(c) => c,
+            Err(e) => return Ok(self.validation_err(TOOL_NAME, &e.to_string())),
+        };
 
         let unit = if req.unit.eq_ignore_ascii_case("fahrenheit") {
             "fahrenheit"
@@ -235,7 +232,7 @@ impl WeatherTools {
         let api_result = self
             .metrics
             .timed_async(TOOL_NAME, || async {
-                self.client.get_current_weather(&req.city).await
+                self.client.get_current_weather(&city).await
             })
             .await;
 
@@ -246,7 +243,7 @@ impl WeatherTools {
             }
             Err(e) => {
                 self.metrics.record_tool_error(TOOL_NAME);
-                tracing::error!(error = %e, city = %req.city, "weather API call failed");
+                tracing::error!(error = %e, city = %city.as_str(), "weather API call failed");
                 ToolCallResult::from_anyhow(e)
             }
         };
@@ -269,17 +266,12 @@ impl WeatherTools {
         self.metrics
             .record_payload_bytes_serializable(TOOL_NAME, "request", &req);
 
-        if req.city.trim().is_empty() {
-            return Ok(self.validation_err(TOOL_NAME, "City is required"));
-        }
-        if req.city.len() > MAX_INPUT_LEN {
-            return Ok(self.validation_err(
-                TOOL_NAME,
-                &format!("City name exceeds maximum length of {MAX_INPUT_LEN} characters"),
-            ));
-        }
+        let city = match CityName::new(&req.city) {
+            Ok(c) => c,
+            Err(e) => return Ok(self.validation_err(TOOL_NAME, &e.to_string())),
+        };
 
-        let days = req.days.clamp(1, 7);
+        let days = ForecastDays::new(req.days);
         let unit = if req.unit.eq_ignore_ascii_case("fahrenheit") {
             "fahrenheit"
         } else {
@@ -289,7 +281,7 @@ impl WeatherTools {
         let api_result = self
             .metrics
             .timed_async(TOOL_NAME, || async {
-                self.client.get_forecast(&req.city, days).await
+                self.client.get_forecast(&city, days).await
             })
             .await;
 
@@ -300,7 +292,7 @@ impl WeatherTools {
             }
             Err(e) => {
                 self.metrics.record_tool_error(TOOL_NAME);
-                tracing::error!(error = %e, city = %req.city, days = %days, "forecast API call failed");
+                tracing::error!(error = %e, city = %city.as_str(), days = %days.value(), "forecast API call failed");
                 ToolCallResult::from_anyhow(e)
             }
         };
@@ -323,26 +315,15 @@ impl WeatherTools {
         self.metrics
             .record_payload_bytes_serializable(TOOL_NAME, "request", &req);
 
-        if req.query.trim().is_empty() {
-            return Ok(self.validation_err(TOOL_NAME, "Search query is required"));
-        }
-        if req.query.len() < 2 {
-            return Ok(self.validation_err(
-                TOOL_NAME,
-                "Search query must be at least 2 characters",
-            ));
-        }
-        if req.query.len() > MAX_INPUT_LEN {
-            return Ok(self.validation_err(
-                TOOL_NAME,
-                &format!("Search query exceeds maximum length of {MAX_INPUT_LEN} characters"),
-            ));
-        }
+        let query = match SearchQuery::new(&req.query) {
+            Ok(q) => q,
+            Err(e) => return Ok(self.validation_err(TOOL_NAME, &e.to_string())),
+        };
 
         let api_result = self
             .metrics
             .timed_async(TOOL_NAME, || async {
-                self.client.search_locations(&req.query).await
+                self.client.search_locations(&query).await
             })
             .await;
 
@@ -354,7 +335,7 @@ impl WeatherTools {
             }
             Err(e) => {
                 self.metrics.record_tool_error(TOOL_NAME);
-                tracing::error!(error = %e, query = %req.query, "location search failed");
+                tracing::error!(error = %e, query = %query.as_str(), "location search failed");
                 ToolCallResult::from_anyhow(e)
             }
         };
@@ -541,10 +522,12 @@ mod tests {
         let json = extract_json(result.unwrap());
         assert!(!json["success"].as_bool().unwrap());
         assert_eq!(json["error"]["code"], "VALIDATION");
-        assert!(json["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("maximum length"));
+        assert!(
+            json["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("maximum length")
+        );
 
         assert_eq!(mock_server.received_requests().await.unwrap().len(), 0);
     }
@@ -785,9 +768,11 @@ mod tests {
         let json = extract_json(result.unwrap());
         assert!(!json["success"].as_bool().unwrap());
         assert_eq!(json["error"]["code"], "VALIDATION");
-        assert!(json["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("maximum length"));
+        assert!(
+            json["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("maximum length")
+        );
     }
 }
