@@ -1,7 +1,7 @@
 //! Tests for configuration structs
 
 use rust_mcp_server::config::{
-    CircuitBreakerConfig, ObservabilityConfig, ServerConfig, ShutdownConfig, WeatherConfig,
+    CircuitBreakerSettings, ObservabilityConfig, ServerConfig, ShutdownConfig, WeatherConfig,
 };
 use std::time::Duration;
 
@@ -54,7 +54,7 @@ fn weather_config_timeout_conversion() {
         retry_max_attempts: 3,
         retry_min_wait_ms: 100,
         retry_max_wait_ms: 1000,
-        circuit_breaker: CircuitBreakerConfig::default(),
+        circuit_breaker: CircuitBreakerSettings::default(),
     };
     assert_eq!(config.timeout(), Duration::from_secs(30));
 }
@@ -68,7 +68,7 @@ fn weather_config_retry_min_wait_conversion() {
         retry_max_attempts: 3,
         retry_min_wait_ms: 500,
         retry_max_wait_ms: 5000,
-        circuit_breaker: CircuitBreakerConfig::default(),
+        circuit_breaker: CircuitBreakerSettings::default(),
     };
     assert_eq!(config.retry_min_wait(), Duration::from_millis(500));
 }
@@ -82,7 +82,7 @@ fn weather_config_retry_max_wait_conversion() {
         retry_max_attempts: 3,
         retry_min_wait_ms: 500,
         retry_max_wait_ms: 5000,
-        circuit_breaker: CircuitBreakerConfig::default(),
+        circuit_breaker: CircuitBreakerSettings::default(),
     };
     assert_eq!(config.retry_max_wait(), Duration::from_millis(5000));
 }
@@ -96,7 +96,7 @@ fn weather_config_zero_timeout() {
         retry_max_attempts: 0,
         retry_min_wait_ms: 0,
         retry_max_wait_ms: 0,
-        circuit_breaker: CircuitBreakerConfig::default(),
+        circuit_breaker: CircuitBreakerSettings::default(),
     };
     assert_eq!(config.timeout(), Duration::ZERO);
     assert_eq!(config.retry_min_wait(), Duration::ZERO);

@@ -38,7 +38,7 @@ pub struct WeatherConfig {
     pub retry_min_wait_ms: u64,
     pub retry_max_wait_ms: u64,
     #[serde(default)]
-    pub circuit_breaker: CircuitBreakerConfig,
+    pub circuit_breaker: CircuitBreakerSettings,
 }
 
 impl WeatherConfig {
@@ -56,7 +56,7 @@ impl WeatherConfig {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct CircuitBreakerConfig {
+pub struct CircuitBreakerSettings {
     #[serde(default = "default_cb_enabled")]
     pub enabled: bool,
     #[serde(default = "default_cb_request_volume_threshold")]
@@ -85,7 +85,7 @@ fn default_cb_half_open_requests() -> u64 {
     3
 }
 
-impl Default for CircuitBreakerConfig {
+impl Default for CircuitBreakerSettings {
     fn default() -> Self {
         Self {
             enabled: default_cb_enabled(),
@@ -97,7 +97,7 @@ impl Default for CircuitBreakerConfig {
     }
 }
 
-impl CircuitBreakerConfig {
+impl CircuitBreakerSettings {
     pub fn delay(&self) -> Duration {
         Duration::from_millis(self.delay_ms)
     }
@@ -189,7 +189,7 @@ mod tests {
             retry_max_attempts: 3,
             retry_min_wait_ms: 500,
             retry_max_wait_ms: 5000,
-            circuit_breaker: CircuitBreakerConfig::default(),
+            circuit_breaker: CircuitBreakerSettings::default(),
         };
         assert_eq!(config.timeout(), Duration::from_secs(10));
     }

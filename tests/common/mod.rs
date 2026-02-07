@@ -4,7 +4,7 @@ use std::sync::Arc;
 use wiremock::MockServer;
 
 use rust_mcp_server::client::WeatherClient;
-use rust_mcp_server::config::{CircuitBreakerConfig, WeatherConfig};
+use rust_mcp_server::config::{CircuitBreakerSettings, WeatherConfig};
 
 pub async fn setup_mock_server() -> (MockServer, Arc<WeatherClient>) {
     let mock_server = MockServer::start().await;
@@ -16,7 +16,7 @@ pub async fn setup_mock_server() -> (MockServer, Arc<WeatherClient>) {
         retry_max_attempts: 1,
         retry_min_wait_ms: 100,
         retry_max_wait_ms: 500,
-        circuit_breaker: CircuitBreakerConfig {
+        circuit_breaker: CircuitBreakerSettings {
             enabled: false,
             ..Default::default()
         },
