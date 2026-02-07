@@ -20,11 +20,6 @@ async fn check_response(response: reqwest::Response, context: &str) -> Result<re
     bail!("HTTP {}: {} - {}", status, context, body)
 }
 
-/// URL-encode a query parameter value.
-fn encode(s: &str) -> String {
-    urlencoding::encode(s).into_owned()
-}
-
 pub struct WeatherClient {
     client: ClientWithMiddleware,
     base_url: String,
@@ -79,17 +74,13 @@ impl WeatherClient {
     pub async fn get_current_weather(&self, city: &str) -> Result<WeatherResponse> {
         debug_assert!(!city.trim().is_empty(), "city must not be empty");
 
-        let url = format!(
-            "{}/v1/current.json?q={}&key={}",
-            self.base_url,
-            encode(city),
-            encode(&self.api_key)
-        );
+        let url = format!("{}/v1/current.json", self.base_url);
 
         self.execute_with_circuit_breaker(|| async {
             let response = self
                 .client
                 .get(&url)
+                .query(&[("q", city), ("key", &self.api_key)])
                 .send()
                 .await
                 .context(format!("{} request failed", city))?;
@@ -109,18 +100,14 @@ impl WeatherClient {
         debug_assert!(!city.trim().is_empty(), "city must not be empty");
         debug_assert!((1..=7).contains(&days), "days must be 1-7, got {}", days);
 
-        let url = format!(
-            "{}/v1/forecast.json?q={}&key={}&days={}",
-            self.base_url,
-            encode(city),
-            encode(&self.api_key),
-            days
-        );
+        let url = format!("{}/v1/forecast.json", self.base_url);
+        let days_str = days.to_string();
 
         self.execute_with_circuit_breaker(|| async {
             let response = self
                 .client
                 .get(&url)
+                .query(&[("q", city), ("key", &self.api_key), ("days", &days_str)])
                 .send()
                 .await
                 .context(format!("{} request failed", city))?;
@@ -139,17 +126,13 @@ impl WeatherClient {
     pub async fn search_locations(&self, query: &str) -> Result<Vec<LocationResponse>> {
         debug_assert!(query.len() >= 2, "query must be at least 2 chars");
 
-        let url = format!(
-            "{}/v1/search.json?q={}&key={}",
-            self.base_url,
-            encode(query),
-            encode(&self.api_key)
-        );
+        let url = format!("{}/v1/search.json", self.base_url);
 
         self.execute_with_circuit_breaker(|| async {
             let response = self
                 .client
                 .get(&url)
+                .query(&[("q", query), ("key", &self.api_key)])
                 .send()
                 .await
                 .context(format!("{} request failed", query))?;
@@ -167,16 +150,13 @@ impl WeatherClient {
     /// Health check bypasses circuit breaker to get actual API status.
     #[instrument(skip(self))]
     pub async fn health_check(&self) -> Result<u64> {
-        let url = format!(
-            "{}/v1/current.json?q=London&key={}",
-            self.base_url,
-            encode(&self.api_key)
-        );
+        let url = format!("{}/v1/current.json", self.base_url);
         let start = Instant::now();
 
         let response = self
             .client
             .get(&url)
+            .query(&[("q", "London"), ("key", self.api_key.as_str())])
             .send()
             .await
             .context("health check request failed")?;
