@@ -52,30 +52,12 @@ impl std::fmt::Display for Failure {
 impl std::error::Error for Failure {}
 
 #[derive(Debug, Clone, Serialize)]
-pub struct ErrorInfo {
-    pub code: String,
-    pub message: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cause: Option<String>,
-}
-
-impl From<Failure> for ErrorInfo {
-    fn from(f: Failure) -> Self {
-        Self {
-            code: f.code,
-            message: f.message,
-            cause: f.cause,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize)]
 pub struct ToolResult<T> {
     pub success: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data: Option<T>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<ErrorInfo>,
+    pub error: Option<Failure>,
 }
 
 impl<T: Serialize> ToolResult<T> {
@@ -91,11 +73,7 @@ impl<T: Serialize> ToolResult<T> {
         ToolResult {
             success: false,
             data: None,
-            error: Some(ErrorInfo {
-                code: code.to_string(),
-                message: message.to_string(),
-                cause: None,
-            }),
+            error: Some(Failure::new(code, message)),
         }
     }
 
@@ -103,20 +81,15 @@ impl<T: Serialize> ToolResult<T> {
         ToolResult {
             success: false,
             data: None,
-            error: Some(failure.into()),
+            error: Some(failure),
         }
     }
 
     pub fn from_anyhow(err: anyhow::Error) -> ToolResult<()> {
-        let message = err.to_string();
         ToolResult {
             success: false,
             data: None,
-            error: Some(ErrorInfo {
-                code: "INTERNAL_ERROR".to_string(),
-                message,
-                cause: None,
-            }),
+            error: Some(Failure::internal(err.to_string())),
         }
     }
 
