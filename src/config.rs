@@ -15,6 +15,12 @@ pub struct AppConfig {
 pub struct ServerConfig {
     pub host: String,
     pub port: u16,
+    #[serde(default = "default_cors_origins")]
+    pub cors_origins: String,
+}
+
+fn default_cors_origins() -> String {
+    "*".to_string()
 }
 
 impl ServerConfig {
@@ -169,6 +175,7 @@ mod tests {
         let config = ServerConfig {
             host: "127.0.0.1".into(),
             port: 8181,
+            cors_origins: "*".into(),
         };
         assert_eq!(config.address(), "127.0.0.1:8181");
     }

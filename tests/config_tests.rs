@@ -10,6 +10,7 @@ fn server_config_address_with_localhost() {
     let config = ServerConfig {
         host: "localhost".into(),
         port: 3000,
+        cors_origins: "*".into(),
     };
     assert_eq!(config.address(), "localhost:3000");
 }
@@ -19,6 +20,7 @@ fn server_config_address_with_ipv4() {
     let config = ServerConfig {
         host: "192.168.1.100".into(),
         port: 8181,
+        cors_origins: "*".into(),
     };
     assert_eq!(config.address(), "192.168.1.100:8181");
 }
@@ -28,6 +30,7 @@ fn server_config_address_with_ipv6() {
     let config = ServerConfig {
         host: "::1".into(),
         port: 9000,
+        cors_origins: "*".into(),
     };
     assert_eq!(config.address(), "::1:9000");
 }
@@ -37,6 +40,7 @@ fn server_config_address_with_wildcard() {
     let config = ServerConfig {
         host: "0.0.0.0".into(),
         port: 80,
+        cors_origins: "*".into(),
     };
     assert_eq!(config.address(), "0.0.0.0:80");
 }

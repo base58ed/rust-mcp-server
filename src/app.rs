@@ -1,7 +1,11 @@
 //! Application setup and server configuration.
 
 use anyhow::{Context, Result};
-use axum::{Router, http::Method, routing::get};
+use axum::{
+    Router,
+    http::{HeaderValue, Method},
+    routing::get,
+};
 use rmcp::transport::streamable_http_server::{
     StreamableHttpService, session::local::LocalSessionManager,
 };
@@ -54,10 +58,24 @@ impl App {
             weather_client: self.weather_client.clone(),
         };
 
-        let cors = CorsLayer::new()
-            .allow_origin(Any)
-            .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
-            .allow_headers(Any);
+        let cors = if self.config.server.cors_origins == "*" {
+            CorsLayer::new()
+                .allow_origin(Any)
+                .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
+                .allow_headers(Any)
+        } else {
+            let origins: Vec<HeaderValue> = self
+                .config
+                .server
+                .cors_origins
+                .split(',')
+                .filter_map(|s| s.trim().parse().ok())
+                .collect();
+            CorsLayer::new()
+                .allow_origin(origins)
+                .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
+                .allow_headers(Any)
+        };
 
         Router::new()
             .nest_service("/mcp", streamable_http)
