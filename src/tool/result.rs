@@ -15,12 +15,12 @@ impl ToolCallResult {
     pub fn error(code: &str, message: &str) -> CallToolResult {
         let result = ToolResult::<()>::error(code, message);
         let json = result.to_json();
-        CallToolResult::success(vec![Content::text(json)])
+        CallToolResult::error(vec![Content::text(json)])
     }
 
     pub fn from_anyhow(err: anyhow::Error) -> CallToolResult {
         let result = ToolResult::<()>::from_anyhow(err);
         let json = result.to_json();
-        CallToolResult::success(vec![Content::text(json)])
+        CallToolResult::error(vec![Content::text(json)])
     }
 }
