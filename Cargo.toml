@@ -16,8 +16,8 @@ tower-http = { version = "0.6.8", features = ["cors", "trace"] }
 
 # HTTP Client with resilience
 reqwest = { version = "0.13.1", features = ["json"] }
-reqwest-middleware = { version = "0.5.0", features = ["query"] }
-reqwest-retry = "0.9.0"
+reqwest-middleware = { version = "0.5.1", features = ["query"] }
+reqwest-retry = "0.9.1"
 
 # Schema + Serialization
 serde = { version = "1.0.228", features = ["derive"] }
@@ -38,14 +38,14 @@ metrics-exporter-prometheus = "0.18.1"
 config = { version = "0.15.19", features = ["toml"] }
 
 # Error handling
-anyhow = "1.0.100"
+anyhow = "1.0.101"
 
 # Utilities
 
 [dev-dependencies]
 tokio-test = "0.4.5"
 wiremock = "0.6.5"
-proptest = "1.9.0"
+proptest = "1.10.0"
 
 [[bin]]
 name = "rust-mcp-server"
