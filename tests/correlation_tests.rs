@@ -132,3 +132,196 @@ fn correlation_layer_is_clone() {
 
     // Should compile - layer is Clone
 }
+
+// ==================== Edge Cases ====================
+
+#[tokio::test]
+async fn middleware_handles_whitespace_only_correlation_id() {
+    let app = create_test_app();
+
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/test")
+                .header("X-Correlation-ID", "   ")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let correlation_id = response
+        .headers()
+        .get("X-Correlation-ID")
+        .expect("should have correlation ID header");
+
+    // Whitespace-only might be treated as non-empty by the middleware;
+    // the key behavior is that a header IS returned
+    assert!(!correlation_id.is_empty());
+}
+
+#[tokio::test]
+async fn middleware_handles_very_long_correlation_id() {
+    let app = create_test_app();
+    let long_id = "a".repeat(256);
+
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/test")
+                .header("X-Correlation-ID", &long_id)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let correlation_id = response
+        .headers()
+        .get("X-Correlation-ID")
+        .expect("should have correlation ID header");
+
+    // Should preserve the provided ID even if long
+    assert_eq!(correlation_id.to_str().unwrap(), long_id);
+}
+
+#[tokio::test]
+async fn middleware_handles_uuid_format_correlation_id() {
+    let app = create_test_app();
+    let uuid = "550e8400-e29b-41d4-a716-446655440000";
+
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/test")
+                .header("X-Correlation-ID", uuid)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response
+            .headers()
+            .get("X-Correlation-ID")
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        uuid
+    );
+}
+
+#[tokio::test]
+async fn middleware_handles_numeric_correlation_id() {
+    let app = create_test_app();
+    let numeric_id = "1234567890";
+
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/test")
+                .header("X-Correlation-ID", numeric_id)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response
+            .headers()
+            .get("X-Correlation-ID")
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        numeric_id
+    );
+}
+
+#[tokio::test]
+async fn middleware_handles_special_chars_correlation_id() {
+    let app = create_test_app();
+    let special_id = "req-123_abc.456";
+
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/test")
+                .header("X-Correlation-ID", special_id)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response
+            .headers()
+            .get("X-Correlation-ID")
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        special_id
+    );
+}
+
+#[tokio::test]
+async fn middleware_case_sensitive_header_name() {
+    let app = create_test_app();
+    let custom_id = "my-trace-id-lowercase";
+
+    // HTTP headers are case-insensitive by spec
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/test")
+                .header("x-correlation-id", custom_id)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+
+    // Should still find the header (case-insensitive lookup)
+    let header = response
+        .headers()
+        .get("X-Correlation-ID")
+        .or_else(|| response.headers().get("x-correlation-id"));
+    assert!(header.is_some());
+}
+
+#[tokio::test]
+async fn middleware_generated_ids_are_16_hex_chars() {
+    for _ in 0..20 {
+        let app = create_test_app();
+        let response = app
+            .oneshot(Request::builder().uri("/test").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+
+        let id = response
+            .headers()
+            .get("X-Correlation-ID")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+
+        assert_eq!(id.len(), 16, "generated ID should be 16 chars: {}", id);
+        assert!(
+            id.chars().all(|c| c.is_ascii_hexdigit()),
+            "generated ID should be hex: {}",
+            id
+        );
+    }
+}

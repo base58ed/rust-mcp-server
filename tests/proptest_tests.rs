@@ -150,3 +150,166 @@ mod weather_conversion {
         }
     }
 }
+
+// ==================== Input validation properties ====================
+
+mod validation_properties {
+    use super::*;
+    use rust_mcp_server::client::{CityName, ForecastDays, SearchQuery};
+
+    proptest! {
+        #[test]
+        fn city_name_trims_whitespace(s in "\\s{0,5}[A-Za-z]{1,50}\\s{0,5}") {
+            let result = CityName::new(&s);
+            if let Ok(city) = result {
+                // Trimmed result should have no leading/trailing whitespace
+                prop_assert_eq!(city.as_str(), city.as_str().trim());
+                prop_assert!(!city.as_str().is_empty());
+            }
+        }
+
+        #[test]
+        fn city_name_rejects_empty_after_trim(spaces in "\\s{1,20}") {
+            let result = CityName::new(&spaces);
+            prop_assert!(result.is_err(), "whitespace-only should be rejected");
+        }
+
+        #[test]
+        fn city_name_rejects_over_200_chars(s in ".{201,300}") {
+            // Only test if trimmed length is > 200
+            if s.trim().len() > 200 {
+                let result = CityName::new(&s);
+                prop_assert!(result.is_err(), "should reject strings over 200 chars");
+            }
+        }
+
+        #[test]
+        fn city_name_accepts_valid_lengths(s in "[A-Za-z ]{1,200}") {
+            if !s.trim().is_empty() && s.trim().len() <= 200 {
+                let result = CityName::new(&s);
+                prop_assert!(result.is_ok(), "should accept valid length string: {}", s);
+            }
+        }
+
+        #[test]
+        fn search_query_rejects_single_char_after_trim(c in "[A-Za-z]") {
+            let result = SearchQuery::new(&c);
+            prop_assert!(result.is_err(), "single char should be rejected: {}", c);
+        }
+
+        #[test]
+        fn search_query_accepts_2_plus_chars(s in "[A-Za-z]{2,100}") {
+            let result = SearchQuery::new(&s);
+            prop_assert!(result.is_ok(), "2+ chars should be accepted: {}", s);
+        }
+
+        #[test]
+        fn forecast_days_always_in_valid_range(days in 0u32..1000) {
+            let fd = ForecastDays::new(days);
+            let value = fd.value();
+            prop_assert!(value >= 1, "min should be 1, got {}", value);
+            prop_assert!(value <= 7, "max should be 7, got {}", value);
+        }
+    }
+}
+
+// ==================== JSON serialization invariants ====================
+
+mod json_invariants {
+    use super::*;
+
+    proptest! {
+        #[test]
+        fn failure_always_serializes_to_valid_json(
+            code in "[A-Z_]{1,20}",
+            message in ".*"
+        ) {
+            let failure = Failure::new(code, message);
+            let json = serde_json::to_string(&failure);
+            prop_assert!(json.is_ok(), "serialization should not fail");
+
+            let parsed: Result<serde_json::Value, _> = serde_json::from_str(&json.unwrap());
+            prop_assert!(parsed.is_ok(), "should produce valid JSON");
+        }
+
+        #[test]
+        fn tool_result_error_always_valid_json(
+            code in "[A-Z_]{1,20}",
+            message in ".*"
+        ) {
+            let result = ToolResult::<()>::error(&code, &message);
+            let json = result.to_json();
+            let parsed: Result<serde_json::Value, _> = serde_json::from_str(&json);
+            prop_assert!(parsed.is_ok(), "should produce valid JSON: {}", json);
+        }
+
+        #[test]
+        fn failure_with_special_chars_serializes_safely(
+            message in r#"["\\/\n\t\r]{1,50}"#
+        ) {
+            let failure = Failure::validation(&message);
+            let json = serde_json::to_string(&failure).unwrap();
+            let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+            prop_assert_eq!(parsed["message"].as_str().unwrap(), &message);
+        }
+
+        #[test]
+        fn tool_result_ok_string_always_valid_json(s in ".*") {
+            let result = ToolResult::ok(s.clone());
+            let json = result.to_json();
+            let parsed: Result<serde_json::Value, _> = serde_json::from_str(&json);
+            prop_assert!(parsed.is_ok(), "should produce valid JSON for input: {:?}", s);
+
+            let parsed = parsed.unwrap();
+            prop_assert_eq!(parsed["data"].as_str().unwrap(), &s);
+        }
+    }
+}
+
+// ==================== Circuit breaker properties ====================
+
+mod circuit_breaker_properties {
+    use super::*;
+    use rust_mcp_server::common::{CircuitBreaker, CircuitBreakerConfig, CircuitState};
+    use std::time::Duration;
+
+    proptest! {
+        #[test]
+        fn circuit_breaker_always_starts_closed(
+            threshold in 1u64..100,
+            ratio in 0.1f64..1.0
+        ) {
+            let rt = tokio::runtime::Runtime::new().unwrap();
+            rt.block_on(async {
+                let config = CircuitBreakerConfig {
+                    request_volume_threshold: threshold,
+                    failure_ratio: ratio,
+                    delay: Duration::from_millis(100),
+                    half_open_requests: 1,
+                };
+                let cb = CircuitBreaker::new(config);
+                prop_assert_eq!(cb.state().await, CircuitState::Closed);
+                Ok(()) as Result<(), proptest::test_runner::TestCaseError>
+            }).unwrap();
+        }
+
+        #[test]
+        fn circuit_breaker_allows_when_closed(
+            threshold in 1u64..100
+        ) {
+            let rt = tokio::runtime::Runtime::new().unwrap();
+            rt.block_on(async {
+                let config = CircuitBreakerConfig {
+                    request_volume_threshold: threshold,
+                    failure_ratio: 0.5,
+                    delay: Duration::from_millis(100),
+                    half_open_requests: 1,
+                };
+                let cb = CircuitBreaker::new(config);
+                let result = cb.allow_request().await;
+                prop_assert!(result.is_ok());
+                Ok(()) as Result<(), proptest::test_runner::TestCaseError>
+            }).unwrap();
+        }
+    }
+}
