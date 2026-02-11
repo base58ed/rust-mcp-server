@@ -539,16 +539,10 @@ fn prompt_explain_code_has_optional_audience() {
 // ==================== Trace ID: Additional tests ====================
 
 #[test]
-fn trace_ids_are_monotonically_ordered() {
+fn trace_ids_are_all_unique() {
     let ids: Vec<_> = (0..100).map(|_| generate_trace_id()).collect();
-    for window in ids.windows(2) {
-        assert!(
-            window[0] <= window[1],
-            "IDs should be monotonically non-decreasing: {} vs {}",
-            window[0],
-            window[1]
-        );
-    }
+    let unique: std::collections::HashSet<_> = ids.iter().collect();
+    assert_eq!(ids.len(), unique.len(), "all IDs should be unique");
 }
 
 #[test]

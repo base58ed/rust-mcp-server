@@ -3,12 +3,17 @@
 use anyhow::{Context, Result};
 use axum::{
     Router,
+    body::Body,
+    extract::{Request, State},
     http::{HeaderValue, Method},
+    middleware::{self, Next},
+    response::Response,
     routing::get,
 };
 use rmcp::transport::streamable_http_server::{
     StreamableHttpService, session::local::LocalSessionManager,
 };
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::TcpListener;
@@ -116,11 +121,30 @@ pub fn init_observability(config: &AppConfig) -> Result<OtelGuard> {
 /// Drop flushes pending spans.
 pub struct OtelGuard(#[allow(dead_code)] Option<opentelemetry_sdk::trace::SdkTracerProvider>);
 
+/// Middleware that tracks in-flight request count for graceful shutdown draining.
+async fn active_requests_middleware(
+    State(counter): State<Arc<AtomicUsize>>,
+    request: Request<Body>,
+    next: Next,
+) -> Response {
+    counter.fetch_add(1, Ordering::Relaxed);
+    let response = next.run(request).await;
+    counter.fetch_sub(1, Ordering::Relaxed);
+    response
+}
+
 /// Run the server with graceful shutdown.
 pub async fn run(app: App) -> Result<()> {
     let address = app.address();
     let shutdown_timeout = app.shutdown_timeout();
-    let router = app.router();
+    let active_requests = Arc::new(AtomicUsize::new(0));
+
+    let router = app
+        .router()
+        .layer(middleware::from_fn_with_state(
+            active_requests.clone(),
+            active_requests_middleware,
+        ));
 
     let listener = TcpListener::bind(&address)
         .await
@@ -128,23 +152,45 @@ pub async fn run(app: App) -> Result<()> {
 
     tracing::info!(address = %address, "server listening");
 
-    axum::serve(listener, router)
-        .with_graceful_shutdown(graceful_shutdown(shutdown_timeout))
-        .await
-        .context("server error")?;
+    // Graceful shutdown: signal → log active count → drain with timeout
+    let drain_started = Arc::new(tokio::sync::Notify::new());
+    let drain_signal = drain_started.clone();
+    let counter_for_shutdown = active_requests.clone();
+    let timeout_secs = shutdown_timeout.as_secs();
 
-    tracing::info!("server shutdown complete");
+    let server = axum::serve(listener, router)
+        .with_graceful_shutdown(async move {
+            shutdown_signal().await;
+            let active = counter_for_shutdown.load(Ordering::Relaxed);
+            if active == 0 {
+                tracing::info!("shutdown signal received, no active requests");
+            } else {
+                tracing::info!(
+                    active_requests = active,
+                    timeout_secs = timeout_secs,
+                    "shutdown signal received, draining"
+                );
+            }
+            drain_signal.notify_one();
+        });
+
+    tokio::select! {
+        result = server => {
+            result.context("server error")?;
+            tracing::info!("server shutdown complete");
+        }
+        _ = async {
+            drain_started.notified().await;
+            tokio::time::sleep(shutdown_timeout).await;
+        } => {
+            let remaining = active_requests.load(Ordering::Relaxed);
+            tracing::warn!(
+                remaining_requests = remaining,
+                timeout_secs = timeout_secs,
+                "drain timed out, forcing shutdown"
+            );
+        }
+    }
+
     Ok(())
-}
-
-async fn graceful_shutdown(timeout: Duration) {
-    shutdown_signal().await;
-    tracing::info!(timeout_secs = %timeout.as_secs(), "starting graceful shutdown");
-
-    tokio::spawn(async move {
-        tokio::time::sleep(timeout).await;
-        tracing::error!("shutdown timeout exceeded, forcing exit");
-        eprintln!("shutdown timeout exceeded, forcing exit");
-        std::process::exit(1);
-    });
 }
