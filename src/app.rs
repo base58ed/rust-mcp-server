@@ -152,26 +152,24 @@ pub async fn run(app: App) -> Result<()> {
 
     tracing::info!(address = %address, "server listening");
 
-    // Graceful shutdown: signal → log active count → drain with timeout
-    let drain_started = Arc::new(tokio::sync::Notify::new());
-    let drain_signal = drain_started.clone();
-    let counter_for_shutdown = active_requests.clone();
+    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+    let counter = active_requests.clone();
     let timeout_secs = shutdown_timeout.as_secs();
 
     let server = axum::serve(listener, router)
         .with_graceful_shutdown(async move {
             shutdown_signal().await;
-            let active = counter_for_shutdown.load(Ordering::Relaxed);
-            if active == 0 {
+            let inflight = counter.load(Ordering::Relaxed);
+            if inflight == 0 {
                 tracing::info!("shutdown signal received, no active requests");
             } else {
                 tracing::info!(
-                    active_requests = active,
-                    timeout_secs = timeout_secs,
+                    active_requests = inflight,
+                    timeout_secs,
                     "shutdown signal received, draining"
                 );
             }
-            drain_signal.notify_one();
+            let _ = shutdown_tx.send(());
         });
 
     tokio::select! {
@@ -180,13 +178,13 @@ pub async fn run(app: App) -> Result<()> {
             tracing::info!("server shutdown complete");
         }
         _ = async {
-            drain_started.notified().await;
+            let _ = shutdown_rx.await;
             tokio::time::sleep(shutdown_timeout).await;
         } => {
             let remaining = active_requests.load(Ordering::Relaxed);
             tracing::warn!(
                 remaining_requests = remaining,
-                timeout_secs = timeout_secs,
+                timeout_secs,
                 "drain timed out, forcing shutdown"
             );
         }
