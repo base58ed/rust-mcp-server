@@ -36,13 +36,13 @@ where
         impl tracing::field::Visit for Visitor {
             fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
                 if field.name() == "correlation_id" {
-                    self.0 = Some(format!("{:?}", value));
+                    self.0 = Some(format!("{value:?}"));
                 }
             }
 
             fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
                 if field.name() == "correlation_id" {
-                    self.0 = Some(value.to_string());
+                    self.0 = Some(value.to_owned());
                 }
             }
         }
@@ -80,25 +80,17 @@ where
 
         if let Some(scope) = ctx.event_scope() {
             for span in scope {
-                let ext = span.extensions();
-                if let Some(CorrelationId(id)) = ext.get::<CorrelationId>() {
-                    if ansi {
-                        write!(writer, " \x1b[2m{}\x1b[0m", id)?;
-                    } else {
-                        write!(writer, " {}", id)?;
-                    }
+                if let Some(CorrelationId(id)) = span.extensions().get::<CorrelationId>() {
+                    if ansi { write!(writer, " \x1b[2m{id}\x1b[0m")?; }
+                    else    { write!(writer, " {id}")?; }
                     break;
                 }
             }
         }
 
-        // Target (module path)
         let target = event.metadata().target();
-        if ansi {
-            write!(writer, " \x1b[2m{}\x1b[0m", target)?;
-        } else {
-            write!(writer, " {}", target)?;
-        }
+        if ansi { write!(writer, " \x1b[2m{target}\x1b[0m")?; }
+        else    { write!(writer, " {target}")?; }
 
         write!(writer, " ")?;
         ctx.format_fields(writer.by_ref(), event)?;
