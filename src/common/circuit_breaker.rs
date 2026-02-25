@@ -4,9 +4,11 @@
 //! - CLOSED: Normal operation, requests pass through
 //! - OPEN: Failing, requests rejected immediately
 //! - HALF_OPEN: Testing recovery, limited requests allowed
+//!
+//! All mutable state is consolidated in a single `RwLock<Inner>` to
+//! eliminate TOCTOU races between state reads and transitions.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 
@@ -74,30 +76,28 @@ impl std::fmt::Display for CircuitOpenError {
 
 impl std::error::Error for CircuitOpenError {}
 
-/// Internal state for atomic counters.
-struct Counters {
-    successes: AtomicU64,
-    failures: AtomicU64,
-    half_open_attempts: AtomicU64,
+/// Consolidated mutable state — single lock eliminates TOCTOU races.
+struct Inner {
+    state: CircuitState,
+    opened_at: Option<Instant>,
+    successes: u64,
+    failures: u64,
+    half_open_attempts: u64,
 }
 
-impl Counters {
+impl Inner {
     fn new() -> Self {
         Self {
-            successes: AtomicU64::new(0),
-            failures: AtomicU64::new(0),
-            half_open_attempts: AtomicU64::new(0),
+            state: CircuitState::Closed,
+            opened_at: None,
+            successes: 0,
+            failures: 0,
+            half_open_attempts: 0,
         }
     }
 
-    fn reset(&self) {
-        self.successes.store(0, Ordering::SeqCst);
-        self.failures.store(0, Ordering::SeqCst);
-        self.half_open_attempts.store(0, Ordering::SeqCst);
-    }
-
     fn total(&self) -> u64 {
-        self.successes.load(Ordering::SeqCst) + self.failures.load(Ordering::SeqCst)
+        self.successes + self.failures
     }
 
     fn failure_ratio(&self) -> f64 {
@@ -105,7 +105,13 @@ impl Counters {
         if total == 0 {
             return 0.0;
         }
-        self.failures.load(Ordering::SeqCst) as f64 / total as f64
+        self.failures as f64 / total as f64
+    }
+
+    fn reset_counters(&mut self) {
+        self.successes = 0;
+        self.failures = 0;
+        self.half_open_attempts = 0;
     }
 }
 
@@ -113,9 +119,7 @@ impl Counters {
 #[derive(Clone)]
 pub struct CircuitBreaker {
     config: CircuitBreakerConfig,
-    state: Arc<RwLock<CircuitState>>,
-    counters: Arc<Counters>,
-    opened_at: Arc<RwLock<Option<Instant>>>,
+    inner: Arc<RwLock<Inner>>,
 }
 
 impl CircuitBreaker {
@@ -123,31 +127,38 @@ impl CircuitBreaker {
     pub fn new(config: CircuitBreakerConfig) -> Self {
         Self {
             config,
-            state: Arc::new(RwLock::new(CircuitState::Closed)),
-            counters: Arc::new(Counters::new()),
-            opened_at: Arc::new(RwLock::new(None)),
+            inner: Arc::new(RwLock::new(Inner::new())),
         }
     }
 
     /// Get the current circuit state.
     pub async fn state(&self) -> CircuitState {
-        *self.state.read().await
+        self.inner.read().await.state
     }
 
     /// Check if a request should be allowed.
     /// Returns Ok(()) if allowed, Err(CircuitOpenError) if rejected.
     pub async fn allow_request(&self) -> Result<(), CircuitOpenError> {
-        let state = *self.state.read().await;
+        // Fast path: read lock for Closed state (most common case).
+        {
+            let inner = self.inner.read().await;
+            if inner.state == CircuitState::Closed {
+                return Ok(());
+            }
+        }
 
-        match state {
+        // Slow path: write lock for Open/HalfOpen (state may change).
+        let mut inner = self.inner.write().await;
+        match inner.state {
             CircuitState::Closed => Ok(()),
             CircuitState::Open => {
-                // Check if delay has passed
-                if let Some(opened_at) = *self.opened_at.read().await {
+                if let Some(opened_at) = inner.opened_at {
                     let elapsed = opened_at.elapsed();
                     if elapsed >= self.config.delay {
-                        // Transition to half-open
-                        self.transition_to_half_open().await;
+                        let prev = inner.state;
+                        inner.state = CircuitState::HalfOpen;
+                        inner.reset_counters();
+                        tracing::info!(from = %prev, to = "HALF_OPEN", "circuit breaker state change");
                         Ok(())
                     } else {
                         Err(CircuitOpenError {
@@ -163,12 +174,8 @@ impl CircuitBreaker {
                 }
             }
             CircuitState::HalfOpen => {
-                // Allow limited requests in half-open state
-                let attempts = self
-                    .counters
-                    .half_open_attempts
-                    .fetch_add(1, Ordering::SeqCst);
-                if attempts < self.config.half_open_requests {
+                if inner.half_open_attempts < self.config.half_open_requests {
+                    inner.half_open_attempts += 1;
                     Ok(())
                 } else {
                     Err(CircuitOpenError {
@@ -182,42 +189,50 @@ impl CircuitBreaker {
 
     /// Record a successful request.
     pub async fn record_success(&self) {
-        let state = *self.state.read().await;
-
-        match state {
+        let mut inner = self.inner.write().await;
+        match inner.state {
             CircuitState::Closed => {
-                self.counters.successes.fetch_add(1, Ordering::SeqCst);
+                inner.successes += 1;
             }
             CircuitState::HalfOpen => {
-                // Success in half-open - check if we should close
-                self.counters.successes.fetch_add(1, Ordering::SeqCst);
-                let successes = self.counters.successes.load(Ordering::SeqCst);
-                if successes >= self.config.half_open_requests {
-                    self.transition_to_closed().await;
+                inner.successes += 1;
+                if inner.successes >= self.config.half_open_requests {
+                    let prev = inner.state;
+                    inner.state = CircuitState::Closed;
+                    inner.opened_at = None;
+                    inner.reset_counters();
+                    tracing::info!(from = %prev, to = "CLOSED", "circuit breaker state change");
                 }
             }
-            CircuitState::Open => {
-                // Shouldn't happen, but ignore
-            }
+            CircuitState::Open => {}
         }
     }
 
     /// Record a failed request.
     pub async fn record_failure(&self) {
-        let state = *self.state.read().await;
-
-        match state {
+        let mut inner = self.inner.write().await;
+        match inner.state {
             CircuitState::Closed => {
-                self.counters.failures.fetch_add(1, Ordering::SeqCst);
-                self.check_threshold().await;
+                inner.failures += 1;
+                let total = inner.total();
+                if total >= self.config.request_volume_threshold
+                    && inner.failure_ratio() >= self.config.failure_ratio
+                {
+                    let prev = inner.state;
+                    inner.state = CircuitState::Open;
+                    inner.opened_at = Some(Instant::now());
+                    inner.reset_counters();
+                    tracing::warn!(from = %prev, to = "OPEN", "circuit breaker state change");
+                }
             }
             CircuitState::HalfOpen => {
-                // Failure in half-open - immediately open
-                self.transition_to_open().await;
+                let prev = inner.state;
+                inner.state = CircuitState::Open;
+                inner.opened_at = Some(Instant::now());
+                inner.reset_counters();
+                tracing::warn!(from = %prev, to = "OPEN", "circuit breaker state change");
             }
-            CircuitState::Open => {
-                // Shouldn't happen, but ignore
-            }
+            CircuitState::Open => {}
         }
     }
 
@@ -242,49 +257,6 @@ impl CircuitBreaker {
             }
         }
     }
-
-    async fn check_threshold(&self) {
-        let total = self.counters.total();
-        if total < self.config.request_volume_threshold {
-            return;
-        }
-
-        let ratio = self.counters.failure_ratio();
-        if ratio >= self.config.failure_ratio {
-            self.transition_to_open().await;
-        }
-    }
-
-    async fn transition_to_open(&self) {
-        let mut state = self.state.write().await;
-        let prev = *state;
-        *state = CircuitState::Open;
-        *self.opened_at.write().await = Some(Instant::now());
-        self.counters.reset();
-        tracing::warn!(from = %prev, to = "OPEN", "circuit breaker state change");
-    }
-
-    async fn transition_to_half_open(&self) {
-        let mut state = self.state.write().await;
-        if *state == CircuitState::Open {
-            *state = CircuitState::HalfOpen;
-            self.counters.reset();
-            tracing::info!(
-                from = "OPEN",
-                to = "HALF_OPEN",
-                "circuit breaker state change"
-            );
-        }
-    }
-
-    async fn transition_to_closed(&self) {
-        let mut state = self.state.write().await;
-        let prev = *state;
-        *state = CircuitState::Closed;
-        *self.opened_at.write().await = None;
-        self.counters.reset();
-        tracing::info!(from = %prev, to = "CLOSED", "circuit breaker state change");
-    }
 }
 
 /// Error type for circuit breaker protected calls.
@@ -299,8 +271,8 @@ pub enum CircuitBreakerError<E> {
 impl<E: std::fmt::Display> std::fmt::Display for CircuitBreakerError<E> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            CircuitBreakerError::CircuitOpen(e) => write!(f, "{}", e),
-            CircuitBreakerError::ServiceError(e) => write!(f, "{}", e),
+            CircuitBreakerError::CircuitOpen(e) => write!(f, "{e}"),
+            CircuitBreakerError::ServiceError(e) => write!(f, "{e}"),
         }
     }
 }
@@ -729,7 +701,7 @@ mod tests {
             remaining_delay: Duration::from_secs(5),
         };
 
-        let display = format!("{}", err);
+        let display = format!("{err}");
         assert!(display.contains("OPEN"));
         assert!(display.contains("5s"));
     }
@@ -748,11 +720,11 @@ mod tests {
                 state: CircuitState::Open,
                 remaining_delay: Duration::from_secs(5),
             });
-        assert!(format!("{}", open_err).contains("OPEN"));
+        assert!(format!("{open_err}").contains("OPEN"));
 
         let service_err: CircuitBreakerError<&str> =
             CircuitBreakerError::ServiceError("connection failed");
-        assert!(format!("{}", service_err).contains("connection failed"));
+        assert!(format!("{service_err}").contains("connection failed"));
     }
 
     // ==================== CONCURRENT ACCESS ====================
@@ -818,5 +790,150 @@ mod tests {
 
         // Should be open due to high failure rate
         assert_eq!(cb.state().await, CircuitState::Open);
+    }
+
+    // ==================== TOCTOU STRESS TESTS ====================
+
+    #[tokio::test]
+    async fn concurrent_open_to_half_open_transition() {
+        // Multiple tasks racing to transition Open → HalfOpen after delay.
+        // With single lock, only one transition happens.
+        let config = CircuitBreakerConfig {
+            request_volume_threshold: 1,
+            failure_ratio: 0.5,
+            delay: Duration::from_millis(10),
+            half_open_requests: 2,
+        };
+        let cb = CircuitBreaker::new(config);
+
+        // Trip the circuit
+        cb.record_failure().await;
+        assert_eq!(cb.state().await, CircuitState::Open);
+
+        // Wait for delay
+        tokio::time::sleep(Duration::from_millis(20)).await;
+
+        // Race 20 tasks to transition Open → HalfOpen
+        let handles: Vec<_> = (0..20)
+            .map(|_| {
+                let cb = cb.clone();
+                tokio::spawn(async move { cb.allow_request().await })
+            })
+            .collect();
+
+        let mut allowed = 0u64;
+        let mut rejected = 0u64;
+        for h in handles {
+            match h.await.unwrap() {
+                Ok(()) => allowed += 1,
+                Err(_) => rejected += 1,
+            }
+        }
+
+        // State should be HalfOpen (not some corrupted state)
+        assert_eq!(cb.state().await, CircuitState::HalfOpen);
+        // Exactly half_open_requests + 1 allowed (1 for the transition, 2 for attempts)
+        assert_eq!(allowed, 3, "1 transition + 2 half_open_requests");
+        assert_eq!(rejected, 17);
+    }
+
+    #[tokio::test]
+    async fn concurrent_half_open_success_closes_exactly_once() {
+        // Multiple tasks racing to close the circuit from HalfOpen.
+        let config = CircuitBreakerConfig {
+            request_volume_threshold: 1,
+            failure_ratio: 0.5,
+            delay: Duration::from_millis(10),
+            half_open_requests: 1,
+        };
+        let cb = CircuitBreaker::new(config);
+
+        // Trip → wait → half-open
+        cb.record_failure().await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        cb.allow_request().await.unwrap();
+        assert_eq!(cb.state().await, CircuitState::HalfOpen);
+
+        // Race 10 tasks to record success (only first should close)
+        let handles: Vec<_> = (0..10)
+            .map(|_| {
+                let cb = cb.clone();
+                tokio::spawn(async move { cb.record_success().await })
+            })
+            .collect();
+
+        for h in handles {
+            h.await.unwrap();
+        }
+
+        // Must be Closed — not stuck in HalfOpen or some broken state
+        assert_eq!(cb.state().await, CircuitState::Closed);
+    }
+
+    #[tokio::test]
+    async fn concurrent_record_failure_and_success_in_half_open() {
+        // Race failure vs success in HalfOpen — must reach a valid state.
+        let config = CircuitBreakerConfig {
+            request_volume_threshold: 1,
+            failure_ratio: 0.5,
+            delay: Duration::from_millis(10),
+            half_open_requests: 10,
+        };
+        let cb = CircuitBreaker::new(config);
+
+        // Trip → wait → half-open
+        cb.record_failure().await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        cb.allow_request().await.unwrap();
+        assert_eq!(cb.state().await, CircuitState::HalfOpen);
+
+        // Race successes and failures
+        let mut handles = Vec::new();
+        for _ in 0..10 {
+            let cb = cb.clone();
+            handles.push(tokio::spawn(async move { cb.record_success().await }));
+        }
+        for _ in 0..5 {
+            let cb = cb.clone();
+            handles.push(tokio::spawn(async move { cb.record_failure().await }));
+        }
+
+        for h in handles {
+            h.await.unwrap();
+        }
+
+        // Must be in a valid state (Open or Closed, depending on ordering)
+        let state = cb.state().await;
+        assert!(
+            state == CircuitState::Open || state == CircuitState::Closed,
+            "expected Open or Closed, got {state}"
+        );
+    }
+
+    #[tokio::test]
+    async fn rapid_trip_and_recover_cycle() {
+        // Rapidly cycle through Closed → Open → HalfOpen → Closed
+        let config = CircuitBreakerConfig {
+            request_volume_threshold: 1,
+            failure_ratio: 0.5,
+            delay: Duration::from_millis(5),
+            half_open_requests: 1,
+        };
+        let cb = CircuitBreaker::new(config);
+
+        for _ in 0..50 {
+            // Trip
+            cb.record_failure().await;
+            assert_eq!(cb.state().await, CircuitState::Open);
+
+            // Wait for delay
+            tokio::time::sleep(Duration::from_millis(10)).await;
+
+            // Recover
+            let result: Result<i32, CircuitBreakerError<&str>> =
+                cb.call(|| async { Ok::<_, &str>(1) }).await;
+            assert!(result.is_ok());
+            assert_eq!(cb.state().await, CircuitState::Closed);
+        }
     }
 }
