@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::client::model::{ForecastResult, LocationResult, WeatherResult};
-use crate::client::{CityName, ForecastDays, SearchQuery, WeatherClient};
+use crate::client::{CityName, ForecastDays, SearchQuery, TemperatureUnit, WeatherClient};
 use crate::observability::McpMetrics;
 use crate::prompt::PromptProvider;
 use crate::resource::ResourceProvider;
@@ -27,12 +27,8 @@ pub struct GetWeatherRequest {
     #[schemars(description = "City name (e.g., 'London', 'New York', 'Tokyo')")]
     pub city: String,
     #[schemars(description = "Temperature unit: 'celsius' or 'fahrenheit'")]
-    #[serde(default = "default_unit")]
-    pub unit: String,
-}
-
-fn default_unit() -> String {
-    "celsius".to_string()
+    #[serde(default)]
+    pub unit: TemperatureUnit,
 }
 
 #[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
@@ -43,8 +39,8 @@ pub struct GetForecastRequest {
     #[serde(default = "default_days")]
     pub days: u32,
     #[schemars(description = "Temperature unit: 'celsius' or 'fahrenheit'")]
-    #[serde(default = "default_unit")]
-    pub unit: String,
+    #[serde(default)]
+    pub unit: TemperatureUnit,
 }
 
 fn default_days() -> u32 {
@@ -223,12 +219,6 @@ impl WeatherTools {
             Err(e) => return Ok(self.validation_err(TOOL_NAME, &e.to_string())),
         };
 
-        let unit = if req.unit.eq_ignore_ascii_case("fahrenheit") {
-            "fahrenheit"
-        } else {
-            "celsius"
-        };
-
         let api_result = self
             .metrics
             .timed_async(TOOL_NAME, || async {
@@ -238,7 +228,7 @@ impl WeatherTools {
 
         let result = match api_result {
             Ok(response) => {
-                let weather = WeatherResult::from_response(response, unit);
+                let weather = WeatherResult::from_response(response, req.unit);
                 ToolCallResult::success(weather)
             }
             Err(e) => {
@@ -272,11 +262,6 @@ impl WeatherTools {
         };
 
         let days = ForecastDays::new(req.days);
-        let unit = if req.unit.eq_ignore_ascii_case("fahrenheit") {
-            "fahrenheit"
-        } else {
-            "celsius"
-        };
 
         let api_result = self
             .metrics
@@ -287,7 +272,7 @@ impl WeatherTools {
 
         let result = match api_result {
             Ok(response) => {
-                let forecast = ForecastResult::from_response(response, unit);
+                let forecast = ForecastResult::from_response(response, req.unit);
                 ToolCallResult::success(forecast)
             }
             Err(e) => {
@@ -447,7 +432,7 @@ mod tests {
         let tools = WeatherTools::new(client, 8181);
         let req = GetWeatherRequest {
             city: "London".to_string(),
-            unit: "celsius".to_string(),
+            unit: TemperatureUnit::Celsius,
         };
 
         let result = tools.get_current_weather(req).await;
@@ -473,7 +458,7 @@ mod tests {
         let tools = WeatherTools::new(client, 8181);
         let req = GetWeatherRequest {
             city: "London".to_string(),
-            unit: "fahrenheit".to_string(),
+            unit: TemperatureUnit::Fahrenheit,
         };
 
         let result = tools.get_current_weather(req).await;
@@ -492,7 +477,7 @@ mod tests {
 
         let req = GetWeatherRequest {
             city: "   ".to_string(),
-            unit: "celsius".to_string(),
+            unit: TemperatureUnit::Celsius,
         };
 
         let result = tools.get_current_weather(req).await;
@@ -513,7 +498,7 @@ mod tests {
 
         let req = GetWeatherRequest {
             city: "A".repeat(201),
-            unit: "celsius".to_string(),
+            unit: TemperatureUnit::Celsius,
         };
 
         let result = tools.get_current_weather(req).await;
@@ -547,7 +532,7 @@ mod tests {
         let tools = WeatherTools::new(client, 8181);
         let req = GetWeatherRequest {
             city: "InvalidCity123".to_string(),
-            unit: "celsius".to_string(),
+            unit: TemperatureUnit::Celsius,
         };
 
         let result = tools.get_current_weather(req).await;
@@ -572,7 +557,7 @@ mod tests {
         let req = GetForecastRequest {
             city: "London".to_string(),
             days: 3,
-            unit: "celsius".to_string(),
+            unit: TemperatureUnit::Celsius,
         };
 
         let result = tools.get_forecast(req).await;
@@ -598,7 +583,7 @@ mod tests {
         let req = GetForecastRequest {
             city: "London".to_string(),
             days: 100, // Should be clamped to 7
-            unit: "celsius".to_string(),
+            unit: TemperatureUnit::Celsius,
         };
 
         let result = tools.get_forecast(req).await;
@@ -622,7 +607,7 @@ mod tests {
         let req = GetForecastRequest {
             city: "London".to_string(),
             days: 0, // Should be clamped to 1
-            unit: "celsius".to_string(),
+            unit: TemperatureUnit::Celsius,
         };
 
         let result = tools.get_forecast(req).await;
@@ -640,7 +625,7 @@ mod tests {
         let req = GetForecastRequest {
             city: "".to_string(),
             days: 3,
-            unit: "celsius".to_string(),
+            unit: TemperatureUnit::Celsius,
         };
 
         let result = tools.get_forecast(req).await;
@@ -659,7 +644,7 @@ mod tests {
         let req = GetForecastRequest {
             city: "B".repeat(201),
             days: 3,
-            unit: "celsius".to_string(),
+            unit: TemperatureUnit::Celsius,
         };
 
         let result = tools.get_forecast(req).await;

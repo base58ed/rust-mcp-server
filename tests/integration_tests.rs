@@ -89,6 +89,7 @@ fn prompt_provider_returns_none_for_unknown_prompt() {
 
 #[test]
 fn weather_result_celsius_conversion() {
+    use rust_mcp_server::client::TemperatureUnit;
     use rust_mcp_server::client::model::{Condition, CurrentWeather, Location, WeatherResponse};
 
     let response = WeatherResponse {
@@ -119,12 +120,12 @@ fn weather_result_celsius_conversion() {
         },
     };
 
-    let result = WeatherResult::from_response(response.clone(), "celsius");
+    let result = WeatherResult::from_response(response.clone(), TemperatureUnit::Celsius);
     assert_eq!(result.temperature, 10.0);
     assert_eq!(result.unit, "°C");
     assert_eq!(result.wind_unit, "km/h");
 
-    let result_f = WeatherResult::from_response(response, "fahrenheit");
+    let result_f = WeatherResult::from_response(response, TemperatureUnit::Fahrenheit);
     assert_eq!(result_f.temperature, 50.0);
     assert_eq!(result_f.unit, "°F");
     assert_eq!(result_f.wind_unit, "mph");
@@ -132,6 +133,7 @@ fn weather_result_celsius_conversion() {
 
 #[test]
 fn forecast_result_conversion() {
+    use rust_mcp_server::client::TemperatureUnit;
     use rust_mcp_server::client::model::{
         Condition, DayForecast, Forecast, ForecastDay, ForecastResponse, Location,
     };
@@ -171,7 +173,7 @@ fn forecast_result_conversion() {
         },
     };
 
-    let result = ForecastResult::from_response(response, "celsius");
+    let result = ForecastResult::from_response(response, TemperatureUnit::Celsius);
     assert_eq!(result.city, "Paris");
     assert_eq!(result.forecasts.len(), 1);
     assert_eq!(result.forecasts[0].high, 12.0);

@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use super::TemperatureUnit;
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct WeatherResponse {
     pub location: Location,
@@ -101,27 +103,27 @@ pub struct WeatherResult {
 }
 
 impl WeatherResult {
-    pub fn from_response(response: WeatherResponse, unit: &str) -> Self {
-        let is_celsius = unit.eq_ignore_ascii_case("celsius");
+    pub fn from_response(response: WeatherResponse, unit: TemperatureUnit) -> Self {
+        let c = unit.is_celsius();
         Self {
             city: response.location.name,
             country: response.location.country,
-            temperature: if is_celsius {
+            temperature: if c {
                 response.current.temp_c
             } else {
                 response.current.temp_f
             },
-            unit: if is_celsius { "°C" } else { "°F" }.to_string(),
+            unit: unit.temp_symbol().to_string(),
             humidity: response.current.humidity,
             condition: response.current.condition.text,
-            wind_speed: if is_celsius {
+            wind_speed: if c {
                 response.current.wind_kph
             } else {
                 response.current.wind_mph
             },
-            wind_unit: if is_celsius { "km/h" } else { "mph" }.to_string(),
+            wind_unit: unit.wind_unit().to_string(),
             wind_direction: response.current.wind_dir,
-            feels_like: if is_celsius {
+            feels_like: if c {
                 response.current.feelslike_c
             } else {
                 response.current.feelslike_f
@@ -152,8 +154,8 @@ pub struct DayForecastResult {
 }
 
 impl ForecastResult {
-    pub fn from_response(response: ForecastResponse, unit: &str) -> Self {
-        let is_celsius = unit.eq_ignore_ascii_case("celsius");
+    pub fn from_response(response: ForecastResponse, unit: TemperatureUnit) -> Self {
+        let c = unit.is_celsius();
         Self {
             city: response.location.name,
             country: response.location.country,
@@ -163,17 +165,17 @@ impl ForecastResult {
                 .into_iter()
                 .map(|day| DayForecastResult {
                     date: day.date,
-                    high: if is_celsius {
+                    high: if c {
                         day.day.maxtemp_c
                     } else {
                         day.day.maxtemp_f
                     },
-                    low: if is_celsius {
+                    low: if c {
                         day.day.mintemp_c
                     } else {
                         day.day.mintemp_f
                     },
-                    unit: if is_celsius { "°C" } else { "°F" }.to_string(),
+                    unit: unit.temp_symbol().to_string(),
                     condition: day.day.condition.text,
                     humidity: day.day.avghumidity,
                     chance_of_rain: day.day.daily_chance_of_rain,

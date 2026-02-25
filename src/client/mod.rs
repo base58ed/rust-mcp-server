@@ -5,6 +5,53 @@ pub use model::{ForecastDay, ForecastResponse, LocationResponse, WeatherResponse
 pub use weather_client::WeatherClient;
 
 use anyhow::{Result, bail};
+use serde::{Deserialize, Serialize};
+
+/// Temperature unit for weather data.
+///
+/// Defaults to Celsius. Deserializes case-insensitively.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, schemars::JsonSchema)]
+pub enum TemperatureUnit {
+    #[default]
+    #[serde(rename = "celsius")]
+    Celsius,
+    #[serde(rename = "fahrenheit")]
+    Fahrenheit,
+}
+
+impl TemperatureUnit {
+    pub fn is_celsius(self) -> bool {
+        self == Self::Celsius
+    }
+
+    pub fn temp_symbol(self) -> &'static str {
+        match self {
+            Self::Celsius => "°C",
+            Self::Fahrenheit => "°F",
+        }
+    }
+
+    pub fn wind_unit(self) -> &'static str {
+        match self {
+            Self::Celsius => "km/h",
+            Self::Fahrenheit => "mph",
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for TemperatureUnit {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let s = String::deserialize(deserializer)?;
+        if s.eq_ignore_ascii_case("fahrenheit") {
+            Ok(Self::Fahrenheit)
+        } else {
+            Ok(Self::Celsius)
+        }
+    }
+}
 
 const MAX_INPUT_LEN: usize = 200;
 

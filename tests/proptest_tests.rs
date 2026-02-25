@@ -92,6 +92,7 @@ proptest! {
 // Test temperature unit conversion invariants
 mod weather_conversion {
     use super::*;
+    use rust_mcp_server::client::TemperatureUnit;
     use rust_mcp_server::client::model::{
         Condition, CurrentWeather, Location, WeatherResponse, WeatherResult,
     };
@@ -131,7 +132,7 @@ mod weather_conversion {
         fn celsius_conversion_uses_celsius_values(temp_c in -50.0f64..50.0) {
             let temp_f = temp_c * 9.0 / 5.0 + 32.0;
             let response = make_weather_response(temp_c, temp_f);
-            let result = WeatherResult::from_response(response, "celsius");
+            let result = WeatherResult::from_response(response, TemperatureUnit::Celsius);
 
             prop_assert_eq!(result.temperature, temp_c);
             prop_assert_eq!(result.unit, "°C");
@@ -142,7 +143,7 @@ mod weather_conversion {
         fn fahrenheit_conversion_uses_fahrenheit_values(temp_c in -50.0f64..50.0) {
             let temp_f = temp_c * 9.0 / 5.0 + 32.0;
             let response = make_weather_response(temp_c, temp_f);
-            let result = WeatherResult::from_response(response, "fahrenheit");
+            let result = WeatherResult::from_response(response, TemperatureUnit::Fahrenheit);
 
             prop_assert!((result.temperature - temp_f).abs() < 0.01);
             prop_assert_eq!(result.unit, "°F");

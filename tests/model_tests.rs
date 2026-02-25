@@ -3,6 +3,7 @@
 //! Covers: unit conversions, edge values, empty forecasts, Unicode in fields,
 //! negative temperatures, extreme values, and serialization.
 
+use rust_mcp_server::client::TemperatureUnit;
 use rust_mcp_server::client::model::{
     Condition, CurrentWeather, DayForecast, Forecast, ForecastDay, ForecastResponse,
     ForecastResult, Location, LocationResponse, LocationResult, WeatherResponse, WeatherResult,
@@ -76,7 +77,7 @@ fn make_forecast_day(date: &str, max_c: f64, min_c: f64, max_f: f64, min_f: f64)
 #[test]
 fn weather_result_celsius_uses_correct_fields() {
     let response = make_weather_response(25.0, 77.0);
-    let result = WeatherResult::from_response(response, "celsius");
+    let result = WeatherResult::from_response(response, TemperatureUnit::Celsius);
 
     assert_eq!(result.temperature, 25.0);
     assert_eq!(result.unit, "°C");
@@ -85,30 +86,12 @@ fn weather_result_celsius_uses_correct_fields() {
     assert_eq!(result.feels_like, 23.0); // 25.0 - 2.0
 }
 
-#[test]
-fn weather_result_celsius_case_insensitive() {
-    let response = make_weather_response(25.0, 77.0);
-    let result = WeatherResult::from_response(response, "CELSIUS");
-
-    assert_eq!(result.temperature, 25.0);
-    assert_eq!(result.unit, "°C");
-}
-
-#[test]
-fn weather_result_celsius_mixed_case() {
-    let response = make_weather_response(25.0, 77.0);
-    let result = WeatherResult::from_response(response, "Celsius");
-
-    assert_eq!(result.temperature, 25.0);
-    assert_eq!(result.unit, "°C");
-}
-
 // ==================== WeatherResult: Fahrenheit ====================
 
 #[test]
 fn weather_result_fahrenheit_uses_correct_fields() {
     let response = make_weather_response(25.0, 77.0);
-    let result = WeatherResult::from_response(response, "fahrenheit");
+    let result = WeatherResult::from_response(response, TemperatureUnit::Fahrenheit);
 
     assert_eq!(result.temperature, 77.0);
     assert_eq!(result.unit, "°F");
@@ -117,36 +100,15 @@ fn weather_result_fahrenheit_uses_correct_fields() {
     assert_eq!(result.feels_like, 73.4); // 77.0 - 3.6
 }
 
-#[test]
-fn weather_result_fahrenheit_case_insensitive() {
-    let response = make_weather_response(25.0, 77.0);
-    let result = WeatherResult::from_response(response, "FAHRENHEIT");
-
-    assert_eq!(result.temperature, 77.0);
-    assert_eq!(result.unit, "°F");
-}
-
-// ==================== WeatherResult: Default/Unknown unit ====================
+// ==================== WeatherResult: Default unit ====================
 
 #[test]
-fn weather_result_unknown_unit_falls_to_fahrenheit() {
+fn weather_result_default_unit_is_celsius() {
     let response = make_weather_response(25.0, 77.0);
-    let result = WeatherResult::from_response(response, "kelvin");
+    let result = WeatherResult::from_response(response, TemperatureUnit::default());
 
-    // is_celsius check is strict: only "celsius" (case-insensitive) counts
-    // Anything else (including unknown) uses fahrenheit path
-    assert_eq!(result.temperature, 77.0);
-    assert_eq!(result.unit, "°F");
-}
-
-#[test]
-fn weather_result_empty_unit_falls_to_fahrenheit() {
-    let response = make_weather_response(25.0, 77.0);
-    let result = WeatherResult::from_response(response, "");
-
-    // Empty string is not "celsius", so fahrenheit path is used
-    assert_eq!(result.temperature, 77.0);
-    assert_eq!(result.unit, "°F");
+    assert_eq!(result.temperature, 25.0);
+    assert_eq!(result.unit, "°C");
 }
 
 // ==================== WeatherResult: Extreme values ====================
@@ -154,7 +116,7 @@ fn weather_result_empty_unit_falls_to_fahrenheit() {
 #[test]
 fn weather_result_negative_temperatures() {
     let response = make_weather_response(-40.0, -40.0);
-    let result = WeatherResult::from_response(response, "celsius");
+    let result = WeatherResult::from_response(response, TemperatureUnit::Celsius);
 
     assert_eq!(result.temperature, -40.0);
     assert_eq!(result.feels_like, -42.0);
@@ -163,8 +125,8 @@ fn weather_result_negative_temperatures() {
 #[test]
 fn weather_result_zero_temperature() {
     let response = make_weather_response(0.0, 32.0);
-    let result_c = WeatherResult::from_response(response.clone(), "celsius");
-    let result_f = WeatherResult::from_response(response, "fahrenheit");
+    let result_c = WeatherResult::from_response(response.clone(), TemperatureUnit::Celsius);
+    let result_f = WeatherResult::from_response(response, TemperatureUnit::Fahrenheit);
 
     assert_eq!(result_c.temperature, 0.0);
     assert_eq!(result_f.temperature, 32.0);
@@ -173,7 +135,7 @@ fn weather_result_zero_temperature() {
 #[test]
 fn weather_result_very_high_temperature() {
     let response = make_weather_response(56.7, 134.0); // Death Valley record
-    let result = WeatherResult::from_response(response, "celsius");
+    let result = WeatherResult::from_response(response, TemperatureUnit::Celsius);
 
     assert_eq!(result.temperature, 56.7);
 }
@@ -186,7 +148,7 @@ fn weather_result_preserves_city_and_country() {
     response.location.name = "São Paulo".to_string();
     response.location.country = "Brazil".to_string();
 
-    let result = WeatherResult::from_response(response, "celsius");
+    let result = WeatherResult::from_response(response, TemperatureUnit::Celsius);
     assert_eq!(result.city, "São Paulo");
     assert_eq!(result.country, "Brazil");
 }
@@ -196,7 +158,7 @@ fn weather_result_preserves_condition_text() {
     let mut response = make_weather_response(20.0, 68.0);
     response.current.condition.text = "Heavy rain shower".to_string();
 
-    let result = WeatherResult::from_response(response, "celsius");
+    let result = WeatherResult::from_response(response, TemperatureUnit::Celsius);
     assert_eq!(result.condition, "Heavy rain shower");
 }
 
@@ -205,7 +167,7 @@ fn weather_result_preserves_wind_direction() {
     let mut response = make_weather_response(20.0, 68.0);
     response.current.wind_dir = "SSW".to_string();
 
-    let result = WeatherResult::from_response(response, "celsius");
+    let result = WeatherResult::from_response(response, TemperatureUnit::Celsius);
     assert_eq!(result.wind_direction, "SSW");
 }
 
@@ -214,7 +176,7 @@ fn weather_result_preserves_uv_index() {
     let mut response = make_weather_response(20.0, 68.0);
     response.current.uv = 11.0; // Extreme UV
 
-    let result = WeatherResult::from_response(response, "celsius");
+    let result = WeatherResult::from_response(response, TemperatureUnit::Celsius);
     assert_eq!(result.uv_index, 11.0);
 }
 
@@ -223,7 +185,7 @@ fn weather_result_preserves_local_time() {
     let mut response = make_weather_response(20.0, 68.0);
     response.location.localtime = "2025-12-25 23:59".to_string();
 
-    let result = WeatherResult::from_response(response, "celsius");
+    let result = WeatherResult::from_response(response, TemperatureUnit::Celsius);
     assert_eq!(result.local_time, "2025-12-25 23:59");
 }
 
@@ -232,7 +194,7 @@ fn weather_result_preserves_humidity() {
     let mut response = make_weather_response(20.0, 68.0);
     response.current.humidity = 100;
 
-    let result = WeatherResult::from_response(response, "celsius");
+    let result = WeatherResult::from_response(response, TemperatureUnit::Celsius);
     assert_eq!(result.humidity, 100);
 }
 
@@ -241,7 +203,7 @@ fn weather_result_preserves_humidity() {
 #[test]
 fn weather_result_serializes_to_valid_json() {
     let response = make_weather_response(25.0, 77.0);
-    let result = WeatherResult::from_response(response, "celsius");
+    let result = WeatherResult::from_response(response, TemperatureUnit::Celsius);
     let json = serde_json::to_string(&result).unwrap();
     let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
 
@@ -257,7 +219,7 @@ fn weather_result_with_unicode_serializes_correctly() {
     response.location.country = "日本".to_string();
     response.current.condition.text = "晴れ".to_string();
 
-    let result = WeatherResult::from_response(response, "celsius");
+    let result = WeatherResult::from_response(response, TemperatureUnit::Celsius);
     let json = serde_json::to_string(&result).unwrap();
     let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
 
@@ -277,7 +239,7 @@ fn forecast_result_celsius_uses_correct_fields() {
         },
     };
 
-    let result = ForecastResult::from_response(response, "celsius");
+    let result = ForecastResult::from_response(response, TemperatureUnit::Celsius);
     assert_eq!(result.city, "London");
     assert_eq!(result.country, "UK");
     assert_eq!(result.forecasts.len(), 1);
@@ -295,7 +257,7 @@ fn forecast_result_fahrenheit_uses_correct_fields() {
         },
     };
 
-    let result = ForecastResult::from_response(response, "fahrenheit");
+    let result = ForecastResult::from_response(response, TemperatureUnit::Fahrenheit);
     assert_eq!(result.forecasts[0].high, 59.0);
     assert_eq!(result.forecasts[0].low, 41.0);
     assert_eq!(result.forecasts[0].unit, "°F");
@@ -316,7 +278,7 @@ fn forecast_result_with_multiple_days() {
         },
     };
 
-    let result = ForecastResult::from_response(response, "celsius");
+    let result = ForecastResult::from_response(response, TemperatureUnit::Celsius);
     assert_eq!(result.forecasts.len(), 3);
     assert_eq!(result.forecasts[0].date, "2024-01-15");
     assert_eq!(result.forecasts[1].date, "2024-01-16");
@@ -335,7 +297,7 @@ fn forecast_result_with_empty_forecastday() {
         },
     };
 
-    let result = ForecastResult::from_response(response, "celsius");
+    let result = ForecastResult::from_response(response, TemperatureUnit::Celsius);
     assert_eq!(result.city, "London");
     assert!(result.forecasts.is_empty());
 }
@@ -351,7 +313,7 @@ fn forecast_result_with_negative_temperatures() {
         },
     };
 
-    let result = ForecastResult::from_response(response, "celsius");
+    let result = ForecastResult::from_response(response, TemperatureUnit::Celsius);
     assert_eq!(result.forecasts[0].high, -30.0);
     assert_eq!(result.forecasts[0].low, -50.0);
 }
@@ -371,7 +333,7 @@ fn forecast_result_preserves_metadata() {
         },
     };
 
-    let result = ForecastResult::from_response(response, "celsius");
+    let result = ForecastResult::from_response(response, TemperatureUnit::Celsius);
     assert_eq!(result.forecasts[0].humidity, 95);
     assert_eq!(result.forecasts[0].chance_of_rain, 100);
     assert_eq!(result.forecasts[0].uv_index, 0.0);
@@ -389,7 +351,7 @@ fn forecast_result_serializes_to_valid_json() {
         },
     };
 
-    let result = ForecastResult::from_response(response, "celsius");
+    let result = ForecastResult::from_response(response, TemperatureUnit::Celsius);
     let json = serde_json::to_string(&result).unwrap();
     let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
 
@@ -486,4 +448,61 @@ fn location_result_serializes_to_valid_json() {
     assert_eq!(parsed["country"], "Japan");
     // id is NOT in LocationResult (it's dropped in conversion)
     assert!(parsed.get("id").is_none());
+}
+
+// ==================== TemperatureUnit ====================
+
+#[test]
+fn temperature_unit_default_is_celsius() {
+    assert_eq!(TemperatureUnit::default(), TemperatureUnit::Celsius);
+}
+
+#[test]
+fn temperature_unit_is_celsius() {
+    assert!(TemperatureUnit::Celsius.is_celsius());
+    assert!(!TemperatureUnit::Fahrenheit.is_celsius());
+}
+
+#[test]
+fn temperature_unit_symbols() {
+    assert_eq!(TemperatureUnit::Celsius.temp_symbol(), "°C");
+    assert_eq!(TemperatureUnit::Fahrenheit.temp_symbol(), "°F");
+    assert_eq!(TemperatureUnit::Celsius.wind_unit(), "km/h");
+    assert_eq!(TemperatureUnit::Fahrenheit.wind_unit(), "mph");
+}
+
+#[test]
+fn temperature_unit_serde_round_trip() {
+    let json = serde_json::to_string(&TemperatureUnit::Celsius).unwrap();
+    assert_eq!(json, r#""celsius""#);
+
+    let json = serde_json::to_string(&TemperatureUnit::Fahrenheit).unwrap();
+    assert_eq!(json, r#""fahrenheit""#);
+}
+
+#[test]
+fn temperature_unit_deserialize_case_insensitive() {
+    for input in &["\"celsius\"", "\"CELSIUS\"", "\"Celsius\"", "\"cElSiUs\""] {
+        let unit: TemperatureUnit = serde_json::from_str(input).unwrap();
+        assert_eq!(unit, TemperatureUnit::Celsius, "input: {input}");
+    }
+
+    for input in &[
+        "\"fahrenheit\"",
+        "\"FAHRENHEIT\"",
+        "\"Fahrenheit\"",
+        "\"fAhReNhEiT\"",
+    ] {
+        let unit: TemperatureUnit = serde_json::from_str(input).unwrap();
+        assert_eq!(unit, TemperatureUnit::Fahrenheit, "input: {input}");
+    }
+}
+
+#[test]
+fn temperature_unit_unknown_string_defaults_to_celsius() {
+    // Any string that isn't "fahrenheit" (case-insensitive) defaults to Celsius
+    for input in &["\"kelvin\"", "\"\"", "\"unknown\"", "\"K\""] {
+        let unit: TemperatureUnit = serde_json::from_str(input).unwrap();
+        assert_eq!(unit, TemperatureUnit::Celsius, "input: {input}");
+    }
 }
