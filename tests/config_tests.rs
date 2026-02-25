@@ -362,3 +362,30 @@ fn observability_config_non_json_formats() {
         );
     }
 }
+
+// ==================== Debug Redaction ====================
+
+#[test]
+fn weather_config_debug_redacts_api_key() {
+    let config = WeatherConfig {
+        url: "http://api.example.com".into(),
+        key: "super-secret-api-key-12345".into(),
+        timeout_secs: 10,
+        retry_max_attempts: 3,
+        retry_min_wait_ms: 500,
+        retry_max_wait_ms: 5000,
+        circuit_breaker: CircuitBreakerSettings::default(),
+    };
+    let debug_output = format!("{:?}", config);
+    assert!(
+        !debug_output.contains("super-secret"),
+        "Debug output should not contain API key"
+    );
+    assert!(
+        debug_output.contains("[REDACTED]"),
+        "Debug output should show [REDACTED]"
+    );
+    // Other fields should still be visible
+    assert!(debug_output.contains("api.example.com"));
+    assert!(debug_output.contains("10"));
+}

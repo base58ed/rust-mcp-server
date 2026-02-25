@@ -24,7 +24,7 @@ impl ServerConfig {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct WeatherConfig {
     pub url: String,
     pub key: String,
@@ -34,6 +34,20 @@ pub struct WeatherConfig {
     pub retry_max_wait_ms: u64,
     #[serde(default)]
     pub circuit_breaker: CircuitBreakerSettings,
+}
+
+impl std::fmt::Debug for WeatherConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WeatherConfig")
+            .field("url", &self.url)
+            .field("key", &"[REDACTED]")
+            .field("timeout_secs", &self.timeout_secs)
+            .field("retry_max_attempts", &self.retry_max_attempts)
+            .field("retry_min_wait_ms", &self.retry_min_wait_ms)
+            .field("retry_max_wait_ms", &self.retry_max_wait_ms)
+            .field("circuit_breaker", &self.circuit_breaker)
+            .finish()
+    }
 }
 
 impl WeatherConfig {

@@ -520,3 +520,22 @@ async fn error_500_includes_body_in_error_message() {
     assert!(msg.contains("500"));
     assert!(msg.contains("Server is down"));
 }
+
+#[tokio::test]
+async fn error_body_is_truncated_when_too_long() {
+    let (mock_server, client) = setup_mock_server().await;
+
+    let long_body = "x".repeat(1000);
+    Mock::given(method("GET"))
+        .and(path("/v1/current.json"))
+        .respond_with(ResponseTemplate::new(500).set_body_string(&long_body))
+        .mount(&mock_server)
+        .await;
+
+    let city = CityName::new("London").unwrap();
+    let err = client.get_current_weather(&city).await.unwrap_err();
+    let msg = err.to_string();
+    assert!(msg.contains("500"));
+    // Error message should not contain the full 1000-char body
+    assert!(msg.len() < 500, "error should be truncated, got {} chars", msg.len());
+}

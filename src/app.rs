@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use axum::{
     Router,
     body::Body,
-    extract::{Request, State},
+    extract::{DefaultBodyLimit, Request, State},
     http::{HeaderValue, Method},
     middleware::{self, Next},
     response::Response,
@@ -28,6 +28,9 @@ use crate::{
     observability::{correlation_id_layer, init_metrics, init_tracing, metrics_handler},
     tool::WeatherTools,
 };
+
+/// Maximum request body size: 1 MiB.
+const MAX_BODY_SIZE: usize = 1024 * 1024;
 
 /// Application state shared across the server.
 pub struct App {
@@ -89,6 +92,7 @@ impl App {
             .route("/health/ready", get(ready_handler))
             .route("/health/started", get(startup_handler))
             .route("/metrics", get(metrics_handler))
+            .layer(DefaultBodyLimit::max(MAX_BODY_SIZE))
             .layer(cors)
             .layer(correlation_id_layer())
             .layer(TraceLayer::new_for_http())

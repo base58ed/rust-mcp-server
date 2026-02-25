@@ -10,6 +10,9 @@ use crate::config::WeatherConfig;
 use super::model::{ForecastResponse, LocationResponse, WeatherResponse};
 use super::{CityName, ForecastDays, SearchQuery};
 
+/// Max bytes of upstream error body included in error messages.
+const MAX_ERROR_BODY_LEN: usize = 256;
+
 /// Checks HTTP response status and returns error with body context on failure.
 async fn check_response(response: reqwest::Response, context: &str) -> Result<reqwest::Response> {
     if response.status().is_success() {
@@ -17,7 +20,8 @@ async fn check_response(response: reqwest::Response, context: &str) -> Result<re
     }
 
     let status = response.status();
-    let body = response.text().await.unwrap_or_default();
+    let mut body = response.text().await.unwrap_or_default();
+    body.truncate(MAX_ERROR_BODY_LEN);
     bail!("HTTP {}: {} - {}", status, context, body)
 }
 

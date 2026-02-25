@@ -9,6 +9,15 @@ use tracing::Instrument;
 use crate::common::generate_trace_id;
 
 const CORRELATION_ID_HEADER: &str = "X-Correlation-ID";
+const MAX_CORRELATION_ID_LEN: usize = 128;
+
+/// Accept only ASCII alphanumeric, dash, underscore, dot, colon.
+fn is_valid_correlation_id(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= MAX_CORRELATION_ID_LEN
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.' || b == b':')
+}
 
 #[derive(Clone)]
 pub struct CorrelationIdLayer;
@@ -50,8 +59,8 @@ where
             .headers()
             .get(CORRELATION_ID_HEADER)
             .and_then(|v| v.to_str().ok())
+            .filter(|s| is_valid_correlation_id(s))
             .map(String::from)
-            .filter(|s| !s.is_empty())
             .unwrap_or_else(generate_trace_id);
 
         let span = tracing::info_span!(

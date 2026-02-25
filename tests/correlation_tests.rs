@@ -136,7 +136,7 @@ fn correlation_layer_is_clone() {
 // ==================== Edge Cases ====================
 
 #[tokio::test]
-async fn middleware_handles_whitespace_only_correlation_id() {
+async fn middleware_rejects_whitespace_only_correlation_id() {
     let app = create_test_app();
 
     let response = app
@@ -157,15 +157,19 @@ async fn middleware_handles_whitespace_only_correlation_id() {
         .get("X-Correlation-ID")
         .expect("should have correlation ID header");
 
-    // Whitespace-only might be treated as non-empty by the middleware;
-    // the key behavior is that a header IS returned
-    assert!(!correlation_id.is_empty());
+    // Whitespace fails validation, so a fresh 16-hex-char ID is generated
+    assert_eq!(correlation_id.len(), 16);
+    assert!(correlation_id
+        .to_str()
+        .unwrap()
+        .chars()
+        .all(|c| c.is_ascii_hexdigit()));
 }
 
 #[tokio::test]
-async fn middleware_handles_very_long_correlation_id() {
+async fn middleware_rejects_too_long_correlation_id() {
     let app = create_test_app();
-    let long_id = "a".repeat(256);
+    let long_id = "a".repeat(129); // exceeds 128-char limit
 
     let response = app
         .oneshot(
@@ -185,8 +189,61 @@ async fn middleware_handles_very_long_correlation_id() {
         .get("X-Correlation-ID")
         .expect("should have correlation ID header");
 
-    // Should preserve the provided ID even if long
-    assert_eq!(correlation_id.to_str().unwrap(), long_id);
+    // Too long — a fresh 16-hex-char ID is generated
+    assert_eq!(correlation_id.len(), 16);
+}
+
+#[tokio::test]
+async fn middleware_accepts_max_length_correlation_id() {
+    let app = create_test_app();
+    let max_id = "a".repeat(128); // exactly at limit
+
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/test")
+                .header("X-Correlation-ID", &max_id)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response
+            .headers()
+            .get("X-Correlation-ID")
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        max_id
+    );
+}
+
+#[tokio::test]
+async fn middleware_rejects_invalid_chars_in_correlation_id() {
+    let app = create_test_app();
+
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/test")
+                .header("X-Correlation-ID", "id with spaces!")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+
+    // Invalid chars — a fresh 16-hex-char ID is generated
+    let correlation_id = response
+        .headers()
+        .get("X-Correlation-ID")
+        .expect("should have correlation ID header");
+    assert_eq!(correlation_id.len(), 16);
 }
 
 #[tokio::test]
