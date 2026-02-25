@@ -55,7 +55,8 @@ impl ResourceProvider {
             port: self.server_port,
         };
 
-        let json = serde_json::to_string_pretty(&info).expect("server info serialization");
+        let json = serde_json::to_string_pretty(&info)
+            .unwrap_or_else(|e| format!(r#"{{"error":"serialization failed: {e}"}}"#));
         ResourceContents::text(json, "config://server-info")
     }
 
@@ -152,7 +153,8 @@ Search for cities matching a query.
             },
         };
 
-        let json = serde_json::to_string_pretty(&endpoints).expect("api endpoints serialization");
+        let json = serde_json::to_string_pretty(&endpoints)
+            .unwrap_or_else(|e| format!(r#"{{"error":"serialization failed: {e}"}}"#));
         ResourceContents::text(json, "config://api-endpoints")
     }
 }

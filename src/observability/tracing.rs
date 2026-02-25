@@ -49,10 +49,10 @@ where
 
         let mut visitor = Visitor(None);
         attrs.record(&mut visitor);
-        if let Some(cid) = visitor.0 {
-            if let Some(span) = ctx.span(id) {
-                span.extensions_mut().insert(CorrelationId(cid));
-            }
+        if let Some(cid) = visitor.0
+            && let Some(span) = ctx.span(id)
+        {
+            span.extensions_mut().insert(CorrelationId(cid));
         }
     }
 }
