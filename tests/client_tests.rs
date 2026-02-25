@@ -1,6 +1,7 @@
 mod common;
 
 use rust_mcp_server::client::{CityName, ForecastDays, SearchQuery};
+use rust_mcp_server::observability::api_key;
 use wiremock::{
     Mock, ResponseTemplate,
     matchers::{method, path, query_param},
@@ -538,4 +539,38 @@ async fn error_body_is_truncated_when_too_long() {
     assert!(msg.contains("500"));
     // Error message should not contain the full 1000-char body
     assert!(msg.len() < 500, "error should be truncated, got {} chars", msg.len());
+}
+
+// ==================== API Key Override ====================
+
+#[tokio::test]
+async fn api_key_override_reaches_upstream() {
+    let (mock_server, client) = setup_mock_server().await;
+
+    Mock::given(method("GET"))
+        .and(path("/v1/current.json"))
+        .and(query_param("key", "custom-override-key"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(sample_weather_response()))
+        .mount(&mock_server)
+        .await;
+
+    let city = CityName::new("London").unwrap();
+    let result = api_key::scope("custom-override-key", client.get_current_weather(&city)).await;
+    assert!(result.is_ok());
+}
+
+#[tokio::test]
+async fn missing_override_uses_default_key() {
+    let (mock_server, client) = setup_mock_server().await;
+
+    Mock::given(method("GET"))
+        .and(path("/v1/current.json"))
+        .and(query_param("key", "test-api-key"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(sample_weather_response()))
+        .mount(&mock_server)
+        .await;
+
+    let city = CityName::new("London").unwrap();
+    let result = client.get_current_weather(&city).await;
+    assert!(result.is_ok());
 }
