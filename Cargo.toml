@@ -51,6 +51,7 @@ tokio-test = "0.4.5"
 wiremock = "0.6.5"
 proptest = "1.10.0"
 libc = "0.2"
+tempfile = "3.26.0"
 
 [[bin]]
 name = "rust-mcp-server"
