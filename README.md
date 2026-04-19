@@ -57,6 +57,9 @@ RUST_LOG=debug cargo test -- --nocapture
 ### Run All Tests with Coverage
 
 ```bash
+# One-time: install the coverage tool
+cargo install cargo-tarpaulin
+
 cargo tarpaulin --out html
 # Report at: tarpaulin-report.html
 ```
@@ -161,16 +164,6 @@ docker logs -f rust-mcp-server
 ```bash
 docker stop rust-mcp-server && docker rm rust-mcp-server
 ```
-
-#### Connect JetBrains AI to Docker Container
-
-**Settings** → **Tools** → **AI Assistant** → **Model Context Protocol (MCP)** → **Add**:
-
-| Field | Value |
-|-------|-------|
-| Name | `rust-mcp-server` |
-| Transport | `Streamable HTTP` |
-| URL | `http://localhost:8181/mcp` |
 
 ## AI Client Integration
 
@@ -488,8 +481,8 @@ pub struct GetWeatherRequest {
 #[derive(Deserialize, Serialize, JsonSchema)]
 pub struct GetWeatherRequest {
     pub city: String,
-    #[serde(default = "default_unit")]
-    pub unit: String,  // NEW - defaults to "celsius" for backward compat
+    #[serde(default)]
+    pub unit: TemperatureUnit,  // NEW - defaults via Default impl (Celsius)
 }
 
 // Safe evolution: add new field to response
@@ -564,8 +557,8 @@ async fn legacy_call_without_new_parameter_uses_default() {
     let request = serde_json::json!({"city": "London"});
     let parsed: GetWeatherRequest = serde_json::from_value(request).unwrap();
 
-    // Should use default (celsius) not fail
-    assert_eq!(parsed.unit, "celsius");
+    // Should use default (Celsius) not fail
+    assert_eq!(parsed.unit, TemperatureUnit::Celsius);
 }
 ```
 
@@ -578,23 +571,31 @@ pub struct WeatherClient {
     client: ClientWithMiddleware,
     base_url: String,
     api_key: String,
+    circuit_breaker: Option<CircuitBreaker>,
 }
 
 impl WeatherClient {
     pub fn new(config: &WeatherConfig) -> Result<Self> {
+        let retry_policy = ExponentialBackoff::builder()
+            .retry_bounds(config.retry_min_wait(), config.retry_max_wait())
+            .build_with_max_retries(config.retry_max_attempts);
+
         let client = ClientBuilder::new(
             reqwest::Client::builder()
-                .timeout(Duration::from_secs(config.timeout_secs))
+                .timeout(config.timeout())
                 .connect_timeout(Duration::from_secs(5))
                 .build()
-                .context("failed to create HTTP client")?
+                .context("failed to create HTTP client")?,
         )
-        .with(RetryTransientMiddleware::new_with_policy(
-            ExponentialBackoff::builder().build_with_max_retries(config.max_retries),
-        ))
+        .with(RetryTransientMiddleware::new_with_policy(retry_policy))
         .build();
 
-        Ok(Self { client, base_url: config.base_url.clone(), api_key: config.api_key.clone() })
+        Ok(Self {
+            client,
+            base_url: config.url.clone(),
+            api_key: config.key.clone(),
+            circuit_breaker: None, // configure via config.circuit_breaker
+        })
     }
 }
 ```
@@ -621,9 +622,12 @@ pub struct Location {
 ```toml
 # config/default.toml
 [weather]
-base_url = "https://api.weatherapi.com/v1"
+url = "https://api.weatherapi.com"
+key = ""                   # set via WEATHER_API_KEY env var
 timeout_secs = 10
-max_retries = 3
+retry_max_attempts = 3
+retry_min_wait_ms = 500
+retry_max_wait_ms = 5000
 ```
 
 ---
@@ -674,10 +678,11 @@ src/
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `WEATHER_API_KEY` | WeatherAPI.com API key | `demo` |
-| `WEATHER_API_URL` | Weather API base URL | `https://api.weatherapi.com` |
-| `RUN_MODE` | Config mode: `development`, `production` | `development` |
-| `RUST_LOG` | Log level: trace, debug, info, warn, error | `info` |
+| `WEATHER_API_KEY` | WeatherAPI.com API key | **(required, empty default)** |
+| `APP_WEATHER_URL` | Weather API base URL | `https://api.weatherapi.com` |
+| `RUN_MODE` | Config profile: `default`, `development`, `production` | `default` |
+| `CONFIG_DIR` | Directory containing `*.toml` config files | `config` |
+| `RUST_LOG` | Log directive (overrides `observability.log_level`) | *(unset)* |
 | `APP_SERVER_PORT` | Override server port | `8181` |
 
 ### Profiles
