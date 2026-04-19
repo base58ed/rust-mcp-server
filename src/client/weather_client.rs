@@ -94,13 +94,13 @@ impl WeatherClient {
     #[instrument(skip(self), fields(city = %city.as_str()))]
     pub async fn get_current_weather(&self, city: &CityName) -> Result<WeatherResponse> {
         let url = format!("{}/v1/current.json", self.base_url);
-        let api_key = self.effective_api_key().into_owned();
+        let api_key = self.effective_api_key();
 
         self.execute_with_circuit_breaker(|| async {
             let response = self
                 .client
                 .get(&url)
-                .query(&[("q", city.as_str()), ("key", api_key.as_str())])
+                .query(&[("q", city.as_str()), ("key", api_key.as_ref())])
                 .send()
                 .await
                 .context(format!("{} request failed", city.as_str()))?;
@@ -123,7 +123,7 @@ impl WeatherClient {
     ) -> Result<ForecastResponse> {
         let url = format!("{}/v1/forecast.json", self.base_url);
         let days_str = days.value().to_string();
-        let api_key = self.effective_api_key().into_owned();
+        let api_key = self.effective_api_key();
 
         self.execute_with_circuit_breaker(|| async {
             let response = self
@@ -131,7 +131,7 @@ impl WeatherClient {
                 .get(&url)
                 .query(&[
                     ("q", city.as_str()),
-                    ("key", api_key.as_str()),
+                    ("key", api_key.as_ref()),
                     ("days", &days_str),
                 ])
                 .send()
@@ -151,13 +151,13 @@ impl WeatherClient {
     #[instrument(skip(self), fields(query = %query.as_str()))]
     pub async fn search_locations(&self, query: &SearchQuery) -> Result<Vec<LocationResponse>> {
         let url = format!("{}/v1/search.json", self.base_url);
-        let api_key = self.effective_api_key().into_owned();
+        let api_key = self.effective_api_key();
 
         self.execute_with_circuit_breaker(|| async {
             let response = self
                 .client
                 .get(&url)
-                .query(&[("q", query.as_str()), ("key", api_key.as_str())])
+                .query(&[("q", query.as_str()), ("key", api_key.as_ref())])
                 .send()
                 .await
                 .context(format!("{} request failed", query.as_str()))?;
