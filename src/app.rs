@@ -21,7 +21,7 @@ use crate::{
     config::AppConfig,
     health::{checks::HealthState, health_handler, live_handler, ready_handler, startup_handler},
     lifecycle::shutdown_signal,
-    observability::{api_key_layer, correlation_id_layer, init_metrics, init_tracing, metrics_handler},
+    observability::{correlation_id_layer, init_metrics, init_tracing, metrics_handler},
     tool::WeatherTools,
 };
 
@@ -84,7 +84,6 @@ impl App {
             .route("/metrics", get(metrics_handler))
             .layer(RequestBodyLimitLayer::new(MAX_BODY_SIZE))
             .layer(cors)
-            .layer(api_key_layer())
             .layer(correlation_id_layer())
             .layer(TraceLayer::new_for_http())
             .with_state(health_state)
