@@ -1,7 +1,7 @@
 mod common;
 
-use rust_mcp_server::client::{CityName, ForecastDays, SearchQuery};
-use rust_mcp_server::observability::api_key;
+use rust_mcp_server::client::{CityName, ForecastDays, SearchQuery, WeatherClient};
+use rust_mcp_server::config::{CircuitBreakerSettings, WeatherConfig};
 use wiremock::{
     Mock, ResponseTemplate,
     matchers::{method, path, query_param},
@@ -10,6 +10,18 @@ use wiremock::{
 use common::{
     sample_forecast_response, sample_location_response, sample_weather_response, setup_mock_server,
 };
+
+fn minimal_weather_config(url: &str, key: &str) -> WeatherConfig {
+    WeatherConfig {
+        url: url.into(),
+        key: key.into(),
+        timeout_secs: 1,
+        retry_max_attempts: 0,
+        retry_min_wait_ms: 0,
+        retry_max_wait_ms: 0,
+        circuit_breaker: CircuitBreakerSettings::default(),
+    }
+}
 
 #[tokio::test]
 async fn get_current_weather_success() {
@@ -67,7 +79,7 @@ async fn get_forecast_success() {
         .await;
 
     let city = CityName::new("London").unwrap();
-    let result = client.get_forecast(&city, ForecastDays::new(3)).await;
+    let result = client.get_forecast(&city, ForecastDays::new(3).unwrap()).await;
     assert!(result.is_ok());
 
     let forecast = result.unwrap();
@@ -244,7 +256,7 @@ async fn get_forecast_malformed_json_returns_error() {
         .await;
 
     let city = CityName::new("London").unwrap();
-    let result = client.get_forecast(&city, ForecastDays::new(3)).await;
+    let result = client.get_forecast(&city, ForecastDays::new(3).unwrap()).await;
     assert!(result.is_err());
 }
 
@@ -327,7 +339,7 @@ async fn get_forecast_with_min_days() {
         .await;
 
     let city = CityName::new("London").unwrap();
-    let result = client.get_forecast(&city, ForecastDays::new(1)).await;
+    let result = client.get_forecast(&city, ForecastDays::new(1).unwrap()).await;
     assert!(result.is_ok());
 }
 
@@ -343,7 +355,7 @@ async fn get_forecast_with_max_days() {
         .await;
 
     let city = CityName::new("London").unwrap();
-    let result = client.get_forecast(&city, ForecastDays::new(7)).await;
+    let result = client.get_forecast(&city, ForecastDays::new(7).unwrap()).await;
     assert!(result.is_ok());
 }
 
@@ -434,7 +446,7 @@ async fn get_forecast_parses_all_day_fields() {
 
     let city = CityName::new("London").unwrap();
     let forecast = client
-        .get_forecast(&city, ForecastDays::new(1))
+        .get_forecast(&city, ForecastDays::new(1).unwrap())
         .await
         .unwrap();
 
@@ -541,26 +553,8 @@ async fn error_body_is_truncated_when_too_long() {
     assert!(msg.len() < 500, "error should be truncated, got {} chars", msg.len());
 }
 
-// ==================== API Key Override ====================
-
 #[tokio::test]
-async fn api_key_override_reaches_upstream() {
-    let (mock_server, client) = setup_mock_server().await;
-
-    Mock::given(method("GET"))
-        .and(path("/v1/current.json"))
-        .and(query_param("key", "custom-override-key"))
-        .respond_with(ResponseTemplate::new(200).set_body_string(sample_weather_response()))
-        .mount(&mock_server)
-        .await;
-
-    let city = CityName::new("London").unwrap();
-    let result = api_key::scope("custom-override-key", client.get_current_weather(&city)).await;
-    assert!(result.is_ok());
-}
-
-#[tokio::test]
-async fn missing_override_uses_default_key() {
+async fn outbound_request_uses_configured_key() {
     let (mock_server, client) = setup_mock_server().await;
 
     Mock::given(method("GET"))
@@ -573,4 +567,58 @@ async fn missing_override_uses_default_key() {
     let city = CityName::new("London").unwrap();
     let result = client.get_current_weather(&city).await;
     assert!(result.is_ok());
+}
+
+#[test]
+fn new_rejects_empty_url() {
+    let config = minimal_weather_config("", "test-key");
+    let err = WeatherClient::new(&config)
+        .err()
+        .expect("empty URL should fail");
+    assert!(
+        err.to_string().contains("URL is required"),
+        "unexpected error: {err}"
+    );
+}
+
+#[test]
+fn new_rejects_whitespace_url() {
+    let config = minimal_weather_config("   ", "test-key");
+    let err = WeatherClient::new(&config)
+        .err()
+        .expect("whitespace URL should fail");
+    assert!(
+        err.to_string().contains("URL is required"),
+        "unexpected error: {err}"
+    );
+}
+
+#[test]
+fn new_rejects_empty_key() {
+    let config = minimal_weather_config("http://example.com", "");
+    let err = WeatherClient::new(&config)
+        .err()
+        .expect("empty key should fail");
+    assert!(
+        err.to_string().contains("key is required"),
+        "unexpected error: {err}"
+    );
+}
+
+#[test]
+fn new_rejects_whitespace_key() {
+    let config = minimal_weather_config("http://example.com", "\t\n ");
+    let err = WeatherClient::new(&config)
+        .err()
+        .expect("whitespace key should fail");
+    assert!(
+        err.to_string().contains("key is required"),
+        "unexpected error: {err}"
+    );
+}
+
+#[test]
+fn new_accepts_valid_config() {
+    let config = minimal_weather_config("http://example.com", "k");
+    assert!(WeatherClient::new(&config).is_ok());
 }

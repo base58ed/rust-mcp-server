@@ -3,6 +3,13 @@ host = "0.0.0.0"
 port = 8181
 cors_origins = "*"
 
+[auth]
+# Optional client authentication via the X-API-Key header.
+# Default OFF for local development. Flip to true on any deployment
+# reachable from untrusted clients, and populate allowed_keys.
+enabled = false
+allowed_keys = []
+
 [weather]
 url = "https://api.weatherapi.com"
 key = ""  # Set via WEATHER_API_KEY env var
@@ -19,11 +26,18 @@ delay_ms = 30000
 half_open_requests = 3
 
 [observability]
+# OpenTelemetry span export (OTLP/gRPC). Off by default because it
+# requires a reachable collector (otel_endpoint); enable it when you
+# have one.
 otel_enabled = false
 otel_endpoint = "http://localhost:4317"
-metrics_enabled = false
+
+# Prometheus metrics. On by default — the /metrics endpoint has no
+# external dependencies and Prometheus scrapers expect it.
+metrics_enabled = true
+
 log_level = "info"
-log_format = "pretty"  # "json" or "pretty"
+log_format = "pretty"  # "json", "pretty", or "compact"
 
 [shutdown]
 timeout_secs = 30

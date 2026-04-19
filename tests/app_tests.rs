@@ -11,8 +11,8 @@ use tower::ServiceExt;
 
 use rust_mcp_server::App;
 use rust_mcp_server::config::{
-    AppConfig, CircuitBreakerSettings, ObservabilityConfig, ServerConfig, ShutdownConfig,
-    WeatherConfig,
+    AppConfig, AuthConfig, CircuitBreakerSettings, ObservabilityConfig, ServerConfig,
+    ShutdownConfig, WeatherConfig,
 };
 
 use common::setup_mock_server;
@@ -24,6 +24,7 @@ fn make_config(mock_url: &str, cors_origins: &str) -> AppConfig {
             port: 0,
             cors_origins: cors_origins.into(),
         },
+        auth: AuthConfig::default(),
         weather: WeatherConfig {
             url: mock_url.into(),
             key: "test-key".into(),
@@ -490,6 +491,7 @@ fn otel_guard_is_droppable() {
             port: 0,
             cors_origins: "*".into(),
         },
+        auth: AuthConfig::default(),
         weather: WeatherConfig {
             url: "http://localhost:1".into(),
             key: "k".into(),
@@ -513,4 +515,174 @@ fn otel_guard_is_droppable() {
     if let Ok(guard) = rust_mcp_server::init_observability(&config) {
         drop(guard); // Should not panic
     }
+}
+
+// ==================== Client auth (X-API-Key) ====================
+
+#[tokio::test]
+async fn auth_disabled_allows_request_without_header() {
+    let (mock_server, _) = setup_mock_server().await;
+    let mut config = make_config(&mock_server.uri(), "*");
+    config.auth = AuthConfig {
+        enabled: false,
+        allowed_keys: vec![],
+    };
+    let router = App::new(config).unwrap().router();
+
+    let response = router
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/health/live")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn auth_enabled_rejects_request_without_header() {
+    let (mock_server, _) = setup_mock_server().await;
+    let mut config = make_config(&mock_server.uri(), "*");
+    config.auth = AuthConfig {
+        enabled: true,
+        allowed_keys: vec!["secret".into()],
+    };
+    let router = App::new(config).unwrap().router();
+
+    let response = router
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/health/live")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn auth_enabled_accepts_valid_key() {
+    let (mock_server, _) = setup_mock_server().await;
+    let mut config = make_config(&mock_server.uri(), "*");
+    config.auth = AuthConfig {
+        enabled: true,
+        allowed_keys: vec!["secret".into()],
+    };
+    let router = App::new(config).unwrap().router();
+
+    let response = router
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/health/live")
+                .header("X-API-Key", "secret")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn auth_enabled_rejects_wrong_key() {
+    let (mock_server, _) = setup_mock_server().await;
+    let mut config = make_config(&mock_server.uri(), "*");
+    config.auth = AuthConfig {
+        enabled: true,
+        allowed_keys: vec!["right".into()],
+    };
+    let router = App::new(config).unwrap().router();
+
+    let response = router
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/health/live")
+                .header("X-API-Key", "wrong")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+// ==================== Body size limit ====================
+
+/// 1 MiB body-size limit is a DoS guard; a regression that removed the
+/// DefaultBodyLimit layer would let an attacker flood the server with
+/// arbitrarily large payloads.
+///
+/// Accept header is set to text/event-stream so rmcp's StreamableHttpService
+/// proceeds past its own Accept-header check and attempts to read the body,
+/// where the body-limit layer triggers.
+#[tokio::test]
+async fn body_limit_rejects_oversized_payload() {
+    let (mock_server, _) = setup_mock_server().await;
+    let config = make_config(&mock_server.uri(), "*");
+    let router = App::new(config).unwrap().router();
+
+    // 2 MiB of payload — well over the 1 MiB limit.
+    let oversized = vec![b'x'; 2 * 1024 * 1024];
+    let len = oversized.len();
+
+    let response = router
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/mcp")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::ACCEPT, "application/json, text/event-stream")
+                .header(header::CONTENT_LENGTH, len.to_string())
+                .body(Body::from(oversized))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        response.status(),
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "oversized body must be rejected with 413"
+    );
+}
+
+#[tokio::test]
+async fn body_limit_accepts_small_payload() {
+    let (mock_server, _) = setup_mock_server().await;
+    let config = make_config(&mock_server.uri(), "*");
+    let router = App::new(config).unwrap().router();
+
+    // 1 KiB — clearly under the 1 MiB limit. The MCP endpoint will
+    // likely return some other error for a malformed body, but not 413.
+    let small_body = vec![b'x'; 1024];
+
+    let response = router
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/mcp")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::ACCEPT, "application/json, text/event-stream")
+                .body(Body::from(small_body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_ne!(
+        response.status(),
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "small body must not be rejected with 413"
+    );
 }

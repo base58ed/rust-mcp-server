@@ -34,26 +34,26 @@ fn tool_result_error_serializes_correctly() {
 #[test]
 fn failure_validation_creates_correct_code() {
     let failure = Failure::validation("Invalid input");
-    assert_eq!(failure.code, "VALIDATION");
-    assert_eq!(failure.message, "Invalid input");
+    assert_eq!(failure.code(), "VALIDATION");
+    assert_eq!(failure.message(), "Invalid input");
 }
 
 #[test]
 fn failure_not_found_creates_correct_code() {
     let failure = Failure::not_found("Resource missing");
-    assert_eq!(failure.code, "NOT_FOUND");
+    assert_eq!(failure.code(), "NOT_FOUND");
 }
 
 #[test]
 fn failure_api_error_creates_correct_code() {
     let failure = Failure::api_error("API failed");
-    assert_eq!(failure.code, "API_ERROR");
+    assert_eq!(failure.code(), "API_ERROR");
 }
 
 #[test]
 fn failure_with_cause_adds_cause() {
     let failure = Failure::api_error("Request failed").with_cause("Connection timeout");
-    assert_eq!(failure.cause, Some("Connection timeout".to_string()));
+    assert_eq!(failure.cause(), Some("Connection timeout"));
 }
 
 #[test]
@@ -67,32 +67,32 @@ fn failure_display_formats_correctly() {
 #[test]
 fn failure_timeout_creates_correct_code() {
     let failure = Failure::timeout("Request timed out");
-    assert_eq!(failure.code, "TIMEOUT");
-    assert_eq!(failure.message, "Request timed out");
-    assert!(failure.cause.is_none());
+    assert_eq!(failure.code(), "TIMEOUT");
+    assert_eq!(failure.message(), "Request timed out");
+    assert!(failure.cause().is_none());
 }
 
 #[test]
 fn failure_internal_creates_correct_code() {
     let failure = Failure::internal("Unexpected error");
-    assert_eq!(failure.code, "INTERNAL_ERROR");
-    assert_eq!(failure.message, "Unexpected error");
+    assert_eq!(failure.code(), "INTERNAL_ERROR");
+    assert_eq!(failure.message(), "Unexpected error");
 }
 
 #[test]
 fn failure_new_with_custom_code() {
     let failure = Failure::new("RATE_LIMITED", "Too many requests");
-    assert_eq!(failure.code, "RATE_LIMITED");
-    assert_eq!(failure.message, "Too many requests");
-    assert!(failure.cause.is_none());
+    assert_eq!(failure.code(), "RATE_LIMITED");
+    assert_eq!(failure.message(), "Too many requests");
+    assert!(failure.cause().is_none());
 }
 
 #[test]
 fn failure_with_cause_preserves_original_fields() {
     let failure = Failure::validation("Bad input").with_cause("field 'name' is empty");
-    assert_eq!(failure.code, "VALIDATION");
-    assert_eq!(failure.message, "Bad input");
-    assert_eq!(failure.cause.as_deref(), Some("field 'name' is empty"));
+    assert_eq!(failure.code(), "VALIDATION");
+    assert_eq!(failure.message(), "Bad input");
+    assert_eq!(failure.cause(), Some("field 'name' is empty"));
 }
 
 #[test]
@@ -100,7 +100,7 @@ fn failure_chained_with_cause_overwrites_previous() {
     let failure = Failure::api_error("Failed")
         .with_cause("first cause")
         .with_cause("second cause");
-    assert_eq!(failure.cause.as_deref(), Some("second cause"));
+    assert_eq!(failure.cause(), Some("second cause"));
 }
 
 // ==================== Failure: Display and Error trait ====================
@@ -133,26 +133,26 @@ fn failure_display_all_factory_methods() {
 #[test]
 fn failure_with_unicode_message() {
     let failure = Failure::validation("مدينة غير صالحة");
-    assert_eq!(failure.message, "مدينة غير صالحة");
+    assert_eq!(failure.message(), "مدينة غير صالحة");
 }
 
 #[test]
 fn failure_with_newlines_in_message() {
     let failure = Failure::api_error("line1\nline2\nline3");
-    assert_eq!(failure.message, "line1\nline2\nline3");
+    assert_eq!(failure.message(), "line1\nline2\nline3");
     assert!(format!("{}", failure).contains("line1\nline2"));
 }
 
 #[test]
 fn failure_with_special_json_chars_in_message() {
     let failure = Failure::validation(r#"field "name" has invalid value: "test""#);
-    assert_eq!(failure.message, r#"field "name" has invalid value: "test""#);
+    assert_eq!(failure.message(), r#"field "name" has invalid value: "test""#);
 }
 
 #[test]
 fn failure_with_backslashes_in_cause() {
     let failure = Failure::internal("error").with_cause("path: C:\\Users\\test");
-    assert_eq!(failure.cause.as_deref(), Some("path: C:\\Users\\test"));
+    assert_eq!(failure.cause(), Some("path: C:\\Users\\test"));
 }
 
 // ==================== Failure: Serialization ====================

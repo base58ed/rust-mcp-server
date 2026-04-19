@@ -10,14 +10,14 @@ license = "MIT"
 # MCP + Web
 rmcp = { version = "0.13.0", features = ["server", "macros", "transport-streamable-http-server"] }
 axum = "0.8.8"
-tokio = { version = "1.49.0", features = ["full", "signal"] }
+tokio = { version = "1.49.0", features = ["full"] }
 tower = "0.5.3"
-tower-http = { version = "0.6.8", features = ["cors", "trace"] }
+tower-http = { version = "0.6.8", features = ["cors", "limit", "trace"] }
 
 # HTTP Client with resilience
 reqwest = { version = "0.13.1", features = ["json"] }
 reqwest-middleware = { version = "0.5.1", features = ["query"] }
-reqwest-retry = "0.9.1"
+reqwest-retry = { version = "0.9.1", features = ["tracing"] }
 
 # Schema + Serialization
 serde = { version = "1.0.228", features = ["derive"] }
@@ -45,12 +45,14 @@ chrono = "0.4.43"
 rand_core = "0.10.0"
 rand_xoshiro = "0.8.0"
 getrandom = "0.4.0"
+subtle = "2.6.1"
 
 [dev-dependencies]
 tokio-test = "0.4.5"
 wiremock = "0.6.5"
 proptest = "1.10.0"
 libc = "0.2"
+tempfile = "3.26.0"
 
 [[bin]]
 name = "rust-mcp-server"

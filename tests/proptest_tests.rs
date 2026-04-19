@@ -24,9 +24,9 @@ proptest! {
     #[test]
     fn tool_result_ok_always_has_success_true(value in any::<i32>()) {
         let result = ToolResult::ok(value);
-        prop_assert!(result.success, "Ok result must have success=true");
-        prop_assert!(result.data.is_some(), "Ok result must have data");
-        prop_assert!(result.error.is_none(), "Ok result must not have error");
+        prop_assert!(result.success(), "Ok result must have success=true");
+        prop_assert!(result.data().is_some(), "Ok result must have data");
+        prop_assert!(result.failure().is_none(), "Ok result must not have error");
     }
 
     #[test]
@@ -35,13 +35,13 @@ proptest! {
         message in ".{1,100}"
     ) {
         let result = ToolResult::<()>::error(&code, &message);
-        prop_assert!(!result.success, "Error result must have success=false");
-        prop_assert!(result.data.is_none(), "Error result must not have data");
-        prop_assert!(result.error.is_some(), "Error result must have error");
+        prop_assert!(!result.success(), "Error result must have success=false");
+        prop_assert!(result.data().is_none(), "Error result must not have data");
+        prop_assert!(result.failure().is_some(), "Error result must have error");
 
-        let error = result.error.unwrap();
-        prop_assert_eq!(error.code, code);
-        prop_assert_eq!(error.message, message);
+        let error = result.failure().unwrap();
+        prop_assert_eq!(error.code(), &code);
+        prop_assert_eq!(error.message(), &message);
     }
 
     #[test]
@@ -50,9 +50,9 @@ proptest! {
         message in ".{1,100}"
     ) {
         let failure = Failure::new(code.clone(), message.clone());
-        prop_assert_eq!(failure.code, code);
-        prop_assert_eq!(failure.message, message);
-        prop_assert!(failure.cause.is_none());
+        prop_assert_eq!(failure.code(), &code);
+        prop_assert_eq!(failure.message(), &message);
+        prop_assert!(failure.cause().is_none());
     }
 
     #[test]
@@ -62,9 +62,9 @@ proptest! {
         cause in ".{1,50}"
     ) {
         let failure = Failure::new(code.clone(), message.clone()).with_cause(cause.clone());
-        prop_assert_eq!(failure.code, code);
-        prop_assert_eq!(failure.message, message);
-        prop_assert_eq!(failure.cause, Some(cause));
+        prop_assert_eq!(failure.code(), &code);
+        prop_assert_eq!(failure.message(), &message);
+        prop_assert_eq!(failure.cause(), Some(cause.as_str()));
     }
 
     #[test]
@@ -205,11 +205,17 @@ mod validation_properties {
         }
 
         #[test]
-        fn forecast_days_always_in_valid_range(days in 0u32..1000) {
-            let fd = ForecastDays::new(days);
-            let value = fd.value();
-            prop_assert!(value >= 1, "min should be 1, got {}", value);
-            prop_assert!(value <= 7, "max should be 7, got {}", value);
+        fn forecast_days_accepts_only_in_range(days in 0u32..1000) {
+            match ForecastDays::new(days) {
+                Ok(fd) => {
+                    let value = fd.value();
+                    prop_assert!((1..=7).contains(&value), "accepted value must be in 1..=7, got {}", value);
+                    prop_assert!((1..=7).contains(&days), "days {} was accepted but is out of range", days);
+                }
+                Err(_) => {
+                    prop_assert!(!(1..=7).contains(&days), "days {} was rejected but is in range", days);
+                }
+            }
         }
     }
 }

@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 
 /// Temperature unit for weather data.
 ///
-/// Defaults to Celsius. Deserializes case-insensitively.
+/// Default (via `Default::default()`) is Celsius. Deserialization accepts
+/// `"celsius"` or `"fahrenheit"` case-insensitively; any other value is a
+/// deserialization error (surfaced as `VALIDATION` at the tool boundary).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, schemars::JsonSchema)]
 pub enum TemperatureUnit {
     #[default]
@@ -45,10 +47,15 @@ impl<'de> Deserialize<'de> for TemperatureUnit {
         D: serde::Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
-        if s.eq_ignore_ascii_case("fahrenheit") {
+        if s.eq_ignore_ascii_case("celsius") {
+            Ok(Self::Celsius)
+        } else if s.eq_ignore_ascii_case("fahrenheit") {
             Ok(Self::Fahrenheit)
         } else {
-            Ok(Self::Celsius)
+            Err(serde::de::Error::unknown_variant(
+                &s,
+                &["celsius", "fahrenheit"],
+            ))
         }
     }
 }
@@ -100,13 +107,20 @@ impl SearchQuery {
     }
 }
 
-/// Validated forecast days (1-7).
+/// Validated forecast days (1-7 inclusive).
+///
+/// Constructed via `ForecastDays::new`, which returns an error for out-of-range
+/// input. This is a behavior change from the prior silent-clamp implementation;
+/// it makes misuse visible at the tool boundary instead of masking it.
 #[derive(Debug, Clone, Copy)]
 pub struct ForecastDays(u32);
 
 impl ForecastDays {
-    pub fn new(days: u32) -> Self {
-        Self(days.clamp(1, 7))
+    pub fn new(days: u32) -> Result<Self> {
+        if !(1..=7).contains(&days) {
+            bail!("forecast days must be between 1 and 7 (got {days})");
+        }
+        Ok(Self(days))
     }
 
     pub fn value(&self) -> u32 {

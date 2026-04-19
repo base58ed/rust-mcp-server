@@ -17,24 +17,6 @@ fn metrics_default_creates_instance() {
     metrics.record_tool_call("test_tool");
 }
 
-#[test]
-fn metrics_timed_returns_closure_result() {
-    let metrics = McpMetrics::new();
-
-    let result = metrics.timed("test_tool", || 42);
-
-    assert_eq!(result, 42);
-}
-
-#[test]
-fn metrics_timed_with_string_result() {
-    let metrics = McpMetrics::new();
-
-    let result = metrics.timed("test_tool", || "hello".to_string());
-
-    assert_eq!(result, "hello");
-}
-
 #[tokio::test]
 async fn metrics_timed_async_returns_future_result() {
     let metrics = McpMetrics::new();

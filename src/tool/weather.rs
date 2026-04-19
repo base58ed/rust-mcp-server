@@ -219,6 +219,8 @@ impl WeatherTools {
             Err(e) => return Ok(self.validation_err(TOOL_NAME, &e.to_string())),
         };
 
+        tracing::debug!(tool = TOOL_NAME, city = %city.as_str(), "tool invoked");
+
         let api_result = self
             .metrics
             .timed_async(TOOL_NAME, || async {
@@ -261,7 +263,12 @@ impl WeatherTools {
             Err(e) => return Ok(self.validation_err(TOOL_NAME, &e.to_string())),
         };
 
-        let days = ForecastDays::new(req.days);
+        let days = match ForecastDays::new(req.days) {
+            Ok(d) => d,
+            Err(e) => return Ok(self.validation_err(TOOL_NAME, &e.to_string())),
+        };
+
+        tracing::debug!(tool = TOOL_NAME, city = %city.as_str(), days = %days.value(), "tool invoked");
 
         let api_result = self
             .metrics
@@ -304,6 +311,8 @@ impl WeatherTools {
             Ok(q) => q,
             Err(e) => return Ok(self.validation_err(TOOL_NAME, &e.to_string())),
         };
+
+        tracing::debug!(tool = TOOL_NAME, query = %query.as_str(), "tool invoked");
 
         let api_result = self
             .metrics
@@ -570,19 +579,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn get_forecast_clamps_days_to_max() {
-        let (mock_server, client) = setup_mock_server().await;
-
-        Mock::given(method("GET"))
-            .and(path_regex("/v1/forecast.json.*"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(sample_forecast_response()))
-            .mount(&mock_server)
-            .await;
-
+    async fn get_forecast_days_above_max_returns_validation_error() {
+        let (_mock_server, client) = setup_mock_server().await;
         let tools = WeatherTools::new(client, 8181);
+
         let req = GetForecastRequest {
             city: "London".to_string(),
-            days: 100, // Should be clamped to 7
+            days: 100,
             unit: TemperatureUnit::Celsius,
         };
 
@@ -590,23 +593,18 @@ mod tests {
         assert!(result.is_ok());
 
         let json = extract_json(result.unwrap());
-        assert!(json["success"].as_bool().unwrap());
+        assert!(!json["success"].as_bool().unwrap());
+        assert_eq!(json["error"]["code"], "VALIDATION");
     }
 
     #[tokio::test]
-    async fn get_forecast_clamps_days_to_min() {
-        let (mock_server, client) = setup_mock_server().await;
-
-        Mock::given(method("GET"))
-            .and(path_regex("/v1/forecast.json.*"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(sample_forecast_response()))
-            .mount(&mock_server)
-            .await;
-
+    async fn get_forecast_days_zero_returns_validation_error() {
+        let (_mock_server, client) = setup_mock_server().await;
         let tools = WeatherTools::new(client, 8181);
+
         let req = GetForecastRequest {
             city: "London".to_string(),
-            days: 0, // Should be clamped to 1
+            days: 0,
             unit: TemperatureUnit::Celsius,
         };
 
@@ -614,7 +612,8 @@ mod tests {
         assert!(result.is_ok());
 
         let json = extract_json(result.unwrap());
-        assert!(json["success"].as_bool().unwrap());
+        assert!(!json["success"].as_bool().unwrap());
+        assert_eq!(json["error"]["code"], "VALIDATION");
     }
 
     #[tokio::test]

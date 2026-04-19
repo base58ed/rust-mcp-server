@@ -1,11 +1,19 @@
+//! Wire-format types for MCP tool responses.
+//!
+//! `Failure` and `ToolResult<T>` are the public contract between this server
+//! and its MCP clients. Fields are private so illegal states (e.g. `success =
+//! true` with `data = None`) cannot be constructed; the serialized JSON shape
+//! is unchanged.
+
 use serde::Serialize;
 
+/// Structured error carried by `ToolResult` on the failure path.
 #[derive(Debug, Clone, Serialize)]
 pub struct Failure {
-    pub code: String,
-    pub message: String,
+    code: String,
+    message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub cause: Option<String>,
+    cause: Option<String>,
 }
 
 impl Failure {
@@ -41,6 +49,18 @@ impl Failure {
     pub fn internal(message: impl Into<String>) -> Self {
         Self::new("INTERNAL_ERROR", message)
     }
+
+    pub fn code(&self) -> &str {
+        &self.code
+    }
+
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
+    pub fn cause(&self) -> Option<&str> {
+        self.cause.as_deref()
+    }
 }
 
 impl std::fmt::Display for Failure {
@@ -51,13 +71,17 @@ impl std::fmt::Display for Failure {
 
 impl std::error::Error for Failure {}
 
+/// Wire envelope for a tool call's outcome. The `success` flag and the
+/// data/error mutual exclusion invariant are maintained by the constructors
+/// (`ok`, `error`, `from_failure`, `from_anyhow`); fields are private so
+/// external callers cannot build an illegal combination.
 #[derive(Debug, Clone, Serialize)]
 pub struct ToolResult<T> {
-    pub success: bool,
+    success: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub data: Option<T>,
+    data: Option<T>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<Failure>,
+    error: Option<Failure>,
 }
 
 impl<T: Serialize> ToolResult<T> {
@@ -94,6 +118,20 @@ impl<T: Serialize> ToolResult<T> {
     }
 
     pub fn to_json(&self) -> String {
-        serde_json::to_string(self).unwrap_or_else(|_| r#"{"success":false,"error":{"code":"SERIALIZATION_ERROR","message":"Failed to serialize result"}}"#.to_string())
+        serde_json::to_string(self).unwrap_or_else(|_| {
+            r#"{"success":false,"error":{"code":"SERIALIZATION_ERROR","message":"Failed to serialize result"}}"#.to_string()
+        })
+    }
+
+    pub fn success(&self) -> bool {
+        self.success
+    }
+
+    pub fn data(&self) -> Option<&T> {
+        self.data.as_ref()
+    }
+
+    pub fn failure(&self) -> Option<&Failure> {
+        self.error.as_ref()
     }
 }

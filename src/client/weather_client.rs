@@ -1,13 +1,11 @@
 use anyhow::{Context, Result, bail};
 use reqwest_middleware::{ClientBuilder, ClientWithMiddleware};
 use reqwest_retry::{RetryTransientMiddleware, policies::ExponentialBackoff};
-use std::borrow::Cow;
 use std::time::{Duration, Instant};
 use tracing::instrument;
 
 use crate::common::{CircuitBreaker, CircuitBreakerError, CircuitState};
 use crate::config::WeatherConfig;
-use crate::observability::api_key;
 
 use super::model::{ForecastResponse, LocationResponse, WeatherResponse};
 use super::{CityName, ForecastDays, SearchQuery};
@@ -36,8 +34,12 @@ pub struct WeatherClient {
 
 impl WeatherClient {
     pub fn new(config: &WeatherConfig) -> Result<Self> {
-        debug_assert!(!config.url.is_empty(), "weather API URL must not be empty");
-        debug_assert!(!config.key.is_empty(), "weather API key must not be empty");
+        if config.url.trim().is_empty() {
+            bail!("weather API URL is required (set `weather.url` in config or APP_WEATHER_URL env var)");
+        }
+        if config.key.trim().is_empty() {
+            bail!("weather API key is required (set WEATHER_API_KEY env var or `weather.key` in config)");
+        }
 
         let retry_policy = ExponentialBackoff::builder()
             .retry_bounds(config.retry_min_wait(), config.retry_max_wait())
@@ -50,7 +52,10 @@ impl WeatherClient {
             .context("failed to create HTTP client")?;
 
         let client = ClientBuilder::new(reqwest_client)
-            .with(RetryTransientMiddleware::new_with_policy(retry_policy))
+            .with(
+                RetryTransientMiddleware::new_with_policy(retry_policy)
+                    .with_retry_log_level(tracing::Level::DEBUG),
+            )
             .build();
 
         let circuit_breaker = if config.circuit_breaker.enabled {
@@ -77,26 +82,15 @@ impl WeatherClient {
         }
     }
 
-    /// Resolve the effective API key: per-request override (from `X-API-Key` header)
-    /// takes precedence, falling back to the configured key.
-    fn effective_api_key(&self) -> Cow<'_, str> {
-        if let Some(key) = api_key::try_get_override() {
-            Cow::Owned(key)
-        } else {
-            Cow::Borrowed(&self.api_key)
-        }
-    }
-
     #[instrument(skip(self), fields(city = %city.as_str()))]
     pub async fn get_current_weather(&self, city: &CityName) -> Result<WeatherResponse> {
         let url = format!("{}/v1/current.json", self.base_url);
-        let api_key = self.effective_api_key().into_owned();
 
         self.execute_with_circuit_breaker(|| async {
             let response = self
                 .client
                 .get(&url)
-                .query(&[("q", city.as_str()), ("key", api_key.as_str())])
+                .query(&[("q", city.as_str()), ("key", self.api_key.as_str())])
                 .send()
                 .await
                 .context(format!("{} request failed", city.as_str()))?;
@@ -119,7 +113,6 @@ impl WeatherClient {
     ) -> Result<ForecastResponse> {
         let url = format!("{}/v1/forecast.json", self.base_url);
         let days_str = days.value().to_string();
-        let api_key = self.effective_api_key().into_owned();
 
         self.execute_with_circuit_breaker(|| async {
             let response = self
@@ -127,7 +120,7 @@ impl WeatherClient {
                 .get(&url)
                 .query(&[
                     ("q", city.as_str()),
-                    ("key", api_key.as_str()),
+                    ("key", self.api_key.as_str()),
                     ("days", &days_str),
                 ])
                 .send()
@@ -147,13 +140,12 @@ impl WeatherClient {
     #[instrument(skip(self), fields(query = %query.as_str()))]
     pub async fn search_locations(&self, query: &SearchQuery) -> Result<Vec<LocationResponse>> {
         let url = format!("{}/v1/search.json", self.base_url);
-        let api_key = self.effective_api_key().into_owned();
 
         self.execute_with_circuit_breaker(|| async {
             let response = self
                 .client
                 .get(&url)
-                .query(&[("q", query.as_str()), ("key", api_key.as_str())])
+                .query(&[("q", query.as_str()), ("key", self.api_key.as_str())])
                 .send()
                 .await
                 .context(format!("{} request failed", query.as_str()))?;
