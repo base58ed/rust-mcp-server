@@ -22,6 +22,9 @@ use std::time::Duration;
 pub struct AppConfig {
     /// HTTP server binding + CORS policy.
     pub server: ServerConfig,
+    /// Optional client authentication via the `X-API-Key` header.
+    #[serde(default)]
+    pub auth: AuthConfig,
     /// Weather API client settings: upstream URL, credentials, retry,
     /// circuit breaker.
     pub weather: WeatherConfig,
@@ -29,6 +32,43 @@ pub struct AppConfig {
     pub observability: ObservabilityConfig,
     /// Graceful-shutdown behavior.
     pub shutdown: ShutdownConfig,
+}
+
+/// Optional client authentication.
+///
+/// When `enabled = true`, every incoming HTTP request must carry an
+/// `X-API-Key` header whose value appears in `allowed_keys`; otherwise
+/// the server returns `401 Unauthorized`.
+///
+/// When `enabled = false` (default), the auth middleware is a no-op.
+/// Appropriate for local development or trusted-network deployments;
+/// flip to `true` when the server is reachable from untrusted clients.
+///
+/// This is **client-facing** authentication. It is separate from the
+/// API key used for outbound calls to the weather API — that key lives
+/// in `weather.key` regardless of this setting.
+///
+/// The `Debug` impl redacts `allowed_keys` so the keys never leak into
+/// logs via a `?config` span.
+#[derive(Clone, Default, Deserialize)]
+pub struct AuthConfig {
+    /// Master switch. Default: `false`.
+    #[serde(default)]
+    pub enabled: bool,
+    /// Keys that are accepted when `enabled = true`. Compared against
+    /// the inbound `X-API-Key` header using constant-time byte equality.
+    /// Must be non-empty when `enabled = true`.
+    #[serde(default)]
+    pub allowed_keys: Vec<String>,
+}
+
+impl std::fmt::Debug for AuthConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AuthConfig")
+            .field("enabled", &self.enabled)
+            .field("allowed_keys", &format!("[{} REDACTED]", self.allowed_keys.len()))
+            .finish()
+    }
 }
 
 /// HTTP server settings.
@@ -293,6 +333,20 @@ impl AppConfig {
             "server.host must not be empty"
         );
 
+        // AuthConfig
+        if self.auth.enabled {
+            ensure!(
+                !self.auth.allowed_keys.is_empty(),
+                "auth.enabled=true requires at least one entry in auth.allowed_keys"
+            );
+            for key in &self.auth.allowed_keys {
+                ensure!(
+                    !key.trim().is_empty(),
+                    "auth.allowed_keys must not contain empty strings"
+                );
+            }
+        }
+
         // WeatherConfig
         ensure!(
             !self.weather.url.trim().is_empty(),
@@ -371,6 +425,7 @@ mod tests {
                 port: 8181,
                 cors_origins: "*".into(),
             },
+            auth: AuthConfig::default(),
             weather: WeatherConfig {
                 url: "http://api.example.com".into(),
                 key: "k".into(),
@@ -501,5 +556,52 @@ mod tests {
         c.shutdown.timeout_secs = 0;
         let err = c.validate().unwrap_err().to_string();
         assert!(err.contains("shutdown.timeout_secs"), "unexpected: {err}");
+    }
+
+    #[test]
+    fn validate_rejects_enabled_auth_with_empty_keys() {
+        let mut c = valid_config();
+        c.auth.enabled = true;
+        c.auth.allowed_keys = vec![];
+        let err = c.validate().unwrap_err().to_string();
+        assert!(
+            err.contains("auth.allowed_keys") || err.contains("allowed_keys"),
+            "unexpected: {err}"
+        );
+    }
+
+    #[test]
+    fn validate_rejects_enabled_auth_with_empty_string_key() {
+        let mut c = valid_config();
+        c.auth.enabled = true;
+        c.auth.allowed_keys = vec!["valid".into(), "".into()];
+        let err = c.validate().unwrap_err().to_string();
+        assert!(err.contains("allowed_keys"), "unexpected: {err}");
+    }
+
+    #[test]
+    fn validate_allows_disabled_auth_with_empty_keys() {
+        let mut c = valid_config();
+        c.auth.enabled = false;
+        c.auth.allowed_keys = vec![];
+        c.validate().expect("disabled auth should allow empty keys");
+    }
+
+    #[test]
+    fn auth_config_debug_redacts_keys() {
+        let c = AuthConfig {
+            enabled: true,
+            allowed_keys: vec!["supersecret-abc".into(), "anothersecret-xyz".into()],
+        };
+        let debug = format!("{c:?}");
+        assert!(
+            !debug.contains("supersecret"),
+            "Debug output leaked key: {debug}"
+        );
+        assert!(
+            !debug.contains("anothersecret"),
+            "Debug output leaked key: {debug}"
+        );
+        assert!(debug.contains("2"), "count should be present: {debug}");
     }
 }

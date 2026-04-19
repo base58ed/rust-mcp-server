@@ -4,6 +4,7 @@ use anyhow::{Context, Result};
 use axum::{
     Router,
     http::{HeaderValue, Method},
+    middleware,
     routing::get,
 };
 use rmcp::transport::streamable_http_server::{
@@ -21,7 +22,7 @@ use crate::{
     config::AppConfig,
     health::{checks::HealthState, health_handler, live_handler, ready_handler, startup_handler},
     lifecycle::shutdown_signal,
-    observability::{correlation_id_layer, init_metrics, init_tracing, metrics_handler},
+    observability::{auth, correlation_id_layer, init_metrics, init_tracing, metrics_handler},
     tool::WeatherTools,
 };
 
@@ -84,6 +85,8 @@ impl App {
             .route("/metrics", get(metrics_handler))
             .layer(RequestBodyLimitLayer::new(MAX_BODY_SIZE))
             .layer(cors)
+            .layer(middleware::from_fn(auth::auth_middleware))
+            .layer(auth::auth_extension(&self.config.auth))
             .layer(correlation_id_layer())
             .layer(TraceLayer::new_for_http())
             .with_state(health_state)

@@ -3,6 +3,13 @@ host = "0.0.0.0"
 port = 8181
 cors_origins = "*"
 
+[auth]
+# Optional client authentication via the X-API-Key header.
+# Default OFF for local development. Flip to true on any deployment
+# reachable from untrusted clients, and populate allowed_keys.
+enabled = false
+allowed_keys = []
+
 [weather]
 url = "https://api.weatherapi.com"
 key = ""  # Set via WEATHER_API_KEY env var

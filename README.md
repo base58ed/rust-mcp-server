@@ -692,6 +692,39 @@ src/
 | `development` | DEBUG, pretty | Disabled | Pretty console |
 | `production` | INFO, JSON | Enabled (OTLP) | Structured JSON |
 
+### Client Authentication (optional)
+
+The server can gate access via the `X-API-Key` header. **Disabled by
+default** — appropriate for local development or trusted-network
+deployments. Enable it whenever the server is reachable from untrusted
+clients.
+
+```toml
+# config/production.toml (or any profile)
+[auth]
+enabled = true
+allowed_keys = [
+  "prod-client-alice",
+  "prod-client-bob",
+]
+```
+
+Behavior when `enabled = true`:
+
+- Every request must carry `X-API-Key: <one-of-the-allowed-keys>`.
+- Missing or non-matching keys get `401 Unauthorized` with
+  `WWW-Authenticate: APIKey`.
+- Keys are compared in **constant time** per entry (via `subtle`)
+  so valid prefixes cannot be discovered via timing.
+
+Behavior when `enabled = false` (default): the middleware is a no-op;
+all requests pass through. `allowed_keys` is ignored in this mode.
+
+**Important:** this is entirely separate from the `weather.key` that
+our server uses for its outbound calls to WeatherAPI. `weather.key`
+is the server's own credential for the upstream service; `auth.allowed_keys`
+is the list of client credentials we accept on inbound requests.
+
 ## Kubernetes Deployment
 
 ```bash

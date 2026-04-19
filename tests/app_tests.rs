@@ -11,8 +11,8 @@ use tower::ServiceExt;
 
 use rust_mcp_server::App;
 use rust_mcp_server::config::{
-    AppConfig, CircuitBreakerSettings, ObservabilityConfig, ServerConfig, ShutdownConfig,
-    WeatherConfig,
+    AppConfig, AuthConfig, CircuitBreakerSettings, ObservabilityConfig, ServerConfig,
+    ShutdownConfig, WeatherConfig,
 };
 
 use common::setup_mock_server;
@@ -24,6 +24,7 @@ fn make_config(mock_url: &str, cors_origins: &str) -> AppConfig {
             port: 0,
             cors_origins: cors_origins.into(),
         },
+        auth: AuthConfig::default(),
         weather: WeatherConfig {
             url: mock_url.into(),
             key: "test-key".into(),
@@ -490,6 +491,7 @@ fn otel_guard_is_droppable() {
             port: 0,
             cors_origins: "*".into(),
         },
+        auth: AuthConfig::default(),
         weather: WeatherConfig {
             url: "http://localhost:1".into(),
             key: "k".into(),
@@ -513,6 +515,106 @@ fn otel_guard_is_droppable() {
     if let Ok(guard) = rust_mcp_server::init_observability(&config) {
         drop(guard); // Should not panic
     }
+}
+
+// ==================== Client auth (X-API-Key) ====================
+
+#[tokio::test]
+async fn auth_disabled_allows_request_without_header() {
+    let (mock_server, _) = setup_mock_server().await;
+    let mut config = make_config(&mock_server.uri(), "*");
+    config.auth = AuthConfig {
+        enabled: false,
+        allowed_keys: vec![],
+    };
+    let router = App::new(config).unwrap().router();
+
+    let response = router
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/health/live")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn auth_enabled_rejects_request_without_header() {
+    let (mock_server, _) = setup_mock_server().await;
+    let mut config = make_config(&mock_server.uri(), "*");
+    config.auth = AuthConfig {
+        enabled: true,
+        allowed_keys: vec!["secret".into()],
+    };
+    let router = App::new(config).unwrap().router();
+
+    let response = router
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/health/live")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn auth_enabled_accepts_valid_key() {
+    let (mock_server, _) = setup_mock_server().await;
+    let mut config = make_config(&mock_server.uri(), "*");
+    config.auth = AuthConfig {
+        enabled: true,
+        allowed_keys: vec!["secret".into()],
+    };
+    let router = App::new(config).unwrap().router();
+
+    let response = router
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/health/live")
+                .header("X-API-Key", "secret")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn auth_enabled_rejects_wrong_key() {
+    let (mock_server, _) = setup_mock_server().await;
+    let mut config = make_config(&mock_server.uri(), "*");
+    config.auth = AuthConfig {
+        enabled: true,
+        allowed_keys: vec!["right".into()],
+    };
+    let router = App::new(config).unwrap().router();
+
+    let response = router
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/health/live")
+                .header("X-API-Key", "wrong")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 }
 
 // ==================== Body size limit ====================

@@ -53,4 +53,4 @@ pub mod tool;
 // their module paths so swapping the example is a module-level change,
 // not a public-API break.
 pub use app::{App, OtelGuard, init_observability, run};
-pub use config::AppConfig;
+pub use config::{AppConfig, AuthConfig};
