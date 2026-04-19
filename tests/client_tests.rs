@@ -80,7 +80,7 @@ async fn get_forecast_success() {
         .await;
 
     let city = CityName::new("London").unwrap();
-    let result = client.get_forecast(&city, ForecastDays::new(3)).await;
+    let result = client.get_forecast(&city, ForecastDays::new(3).unwrap()).await;
     assert!(result.is_ok());
 
     let forecast = result.unwrap();
@@ -257,7 +257,7 @@ async fn get_forecast_malformed_json_returns_error() {
         .await;
 
     let city = CityName::new("London").unwrap();
-    let result = client.get_forecast(&city, ForecastDays::new(3)).await;
+    let result = client.get_forecast(&city, ForecastDays::new(3).unwrap()).await;
     assert!(result.is_err());
 }
 
@@ -340,7 +340,7 @@ async fn get_forecast_with_min_days() {
         .await;
 
     let city = CityName::new("London").unwrap();
-    let result = client.get_forecast(&city, ForecastDays::new(1)).await;
+    let result = client.get_forecast(&city, ForecastDays::new(1).unwrap()).await;
     assert!(result.is_ok());
 }
 
@@ -356,7 +356,7 @@ async fn get_forecast_with_max_days() {
         .await;
 
     let city = CityName::new("London").unwrap();
-    let result = client.get_forecast(&city, ForecastDays::new(7)).await;
+    let result = client.get_forecast(&city, ForecastDays::new(7).unwrap()).await;
     assert!(result.is_ok());
 }
 
@@ -447,7 +447,7 @@ async fn get_forecast_parses_all_day_fields() {
 
     let city = CityName::new("London").unwrap();
     let forecast = client
-        .get_forecast(&city, ForecastDays::new(1))
+        .get_forecast(&city, ForecastDays::new(1).unwrap())
         .await
         .unwrap();
 

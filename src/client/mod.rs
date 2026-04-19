@@ -107,13 +107,20 @@ impl SearchQuery {
     }
 }
 
-/// Validated forecast days (1-7).
+/// Validated forecast days (1-7 inclusive).
+///
+/// Constructed via `ForecastDays::new`, which returns an error for out-of-range
+/// input. This is a behavior change from the prior silent-clamp implementation;
+/// it makes misuse visible at the tool boundary instead of masking it.
 #[derive(Debug, Clone, Copy)]
 pub struct ForecastDays(u32);
 
 impl ForecastDays {
-    pub fn new(days: u32) -> Self {
-        Self(days.clamp(1, 7))
+    pub fn new(days: u32) -> Result<Self> {
+        if !(1..=7).contains(&days) {
+            bail!("forecast days must be between 1 and 7 (got {days})");
+        }
+        Ok(Self(days))
     }
 
     pub fn value(&self) -> u32 {

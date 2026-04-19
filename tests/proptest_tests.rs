@@ -205,11 +205,17 @@ mod validation_properties {
         }
 
         #[test]
-        fn forecast_days_always_in_valid_range(days in 0u32..1000) {
-            let fd = ForecastDays::new(days);
-            let value = fd.value();
-            prop_assert!(value >= 1, "min should be 1, got {}", value);
-            prop_assert!(value <= 7, "max should be 7, got {}", value);
+        fn forecast_days_accepts_only_in_range(days in 0u32..1000) {
+            match ForecastDays::new(days) {
+                Ok(fd) => {
+                    let value = fd.value();
+                    prop_assert!((1..=7).contains(&value), "accepted value must be in 1..=7, got {}", value);
+                    prop_assert!((1..=7).contains(&days), "days {} was accepted but is out of range", days);
+                }
+                Err(_) => {
+                    prop_assert!(!(1..=7).contains(&days), "days {} was rejected but is in range", days);
+                }
+            }
         }
     }
 }

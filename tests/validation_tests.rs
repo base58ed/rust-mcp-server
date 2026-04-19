@@ -281,48 +281,57 @@ fn search_query_rejects_tab_only() {
     assert!(result.is_err());
 }
 
-// ==================== ForecastDays: Clamping ====================
+// ==================== ForecastDays: Validation ====================
 
 #[test]
-fn forecast_days_zero_clamps_to_one() {
-    assert_eq!(ForecastDays::new(0).value(), 1);
+fn forecast_days_zero_rejected() {
+    assert!(ForecastDays::new(0).is_err());
 }
 
 #[test]
-fn forecast_days_one_stays_one() {
-    assert_eq!(ForecastDays::new(1).value(), 1);
+fn forecast_days_one_accepted() {
+    assert_eq!(ForecastDays::new(1).unwrap().value(), 1);
 }
 
 #[test]
-fn forecast_days_seven_stays_seven() {
-    assert_eq!(ForecastDays::new(7).value(), 7);
+fn forecast_days_seven_accepted() {
+    assert_eq!(ForecastDays::new(7).unwrap().value(), 7);
 }
 
 #[test]
-fn forecast_days_eight_clamps_to_seven() {
-    assert_eq!(ForecastDays::new(8).value(), 7);
+fn forecast_days_eight_rejected() {
+    assert!(ForecastDays::new(8).is_err());
 }
 
 #[test]
-fn forecast_days_100_clamps_to_seven() {
-    assert_eq!(ForecastDays::new(100).value(), 7);
+fn forecast_days_100_rejected() {
+    assert!(ForecastDays::new(100).is_err());
 }
 
 #[test]
-fn forecast_days_u32_max_clamps_to_seven() {
-    assert_eq!(ForecastDays::new(u32::MAX).value(), 7);
+fn forecast_days_u32_max_rejected() {
+    assert!(ForecastDays::new(u32::MAX).is_err());
 }
 
 #[test]
 fn forecast_days_mid_range() {
-    assert_eq!(ForecastDays::new(4).value(), 4);
+    assert_eq!(ForecastDays::new(4).unwrap().value(), 4);
 }
 
 #[test]
 fn forecast_days_all_valid_values() {
     for d in 1..=7 {
-        assert_eq!(ForecastDays::new(d).value(), d);
+        assert_eq!(ForecastDays::new(d).unwrap().value(), d);
     }
+}
+
+#[test]
+fn forecast_days_error_message_mentions_range() {
+    let err = ForecastDays::new(30).unwrap_err();
+    assert!(
+        err.to_string().contains("between 1 and 7"),
+        "unexpected error: {err}"
+    );
 }
 
 // ==================== CityName: String escape characters ====================
