@@ -94,17 +94,6 @@ impl McpMetrics {
         self.record_payload_bytes(tool, direction, bytes);
     }
 
-    pub fn timed<F, R>(&self, tool: &str, f: F) -> R
-    where
-        F: FnOnce() -> R,
-    {
-        self.record_tool_call(tool);
-        let start = Instant::now();
-        let result = f();
-        self.record_tool_duration(tool, start.elapsed());
-        result
-    }
-
     pub async fn timed_async<F, Fut, R>(&self, tool: &str, f: F) -> R
     where
         F: FnOnce() -> Fut,
