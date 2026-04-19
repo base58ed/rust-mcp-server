@@ -1,7 +1,10 @@
 # Rust
 /target/
 **/*.rs.bk
-Cargo.lock
+# Cargo.lock: commit for binary crates (reproducible builds).
+# https://doc.rust-lang.org/cargo/faq.html#why-have-cargolock-in-version-control
+# Negation overrides any global gitignore excluding Cargo.lock.
+!Cargo.lock
 
 # IDE
 .idea/

@@ -2,9 +2,15 @@
 name = "rust-mcp-server"
 version = "0.1.0"
 edition = "2024"
-authors = ["Nabeel Memon"]
-description = "Production-ready Rust MCP server template with Axum"
+rust-version = "1.85"
+authors = ["Nabeel Ali Memon <base58ed@gmail.com>"]
+description = "Production-ready Rust MCP server template with Axum, rmcp, OpenTelemetry, and a circuit breaker"
 license = "MIT"
+readme = "README.md"
+repository = "https://github.com/base58ed/rust-mcp-server"
+homepage = "https://github.com/base58ed/rust-mcp-server"
+keywords = ["mcp", "axum", "template", "opentelemetry", "tokio"]
+categories = ["web-programming::http-server", "template-engine"]
 
 [dependencies]
 # MCP + Web
