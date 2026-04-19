@@ -54,7 +54,10 @@ impl WeatherClient {
             .context("failed to create HTTP client")?;
 
         let client = ClientBuilder::new(reqwest_client)
-            .with(RetryTransientMiddleware::new_with_policy(retry_policy))
+            .with(
+                RetryTransientMiddleware::new_with_policy(retry_policy)
+                    .with_retry_log_level(tracing::Level::DEBUG),
+            )
             .build();
 
         let circuit_breaker = if config.circuit_breaker.enabled {

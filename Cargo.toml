@@ -17,7 +17,7 @@ tower-http = { version = "0.6.8", features = ["cors", "trace"] }
 # HTTP Client with resilience
 reqwest = { version = "0.13.1", features = ["json"] }
 reqwest-middleware = { version = "0.5.1", features = ["query"] }
-reqwest-retry = "0.9.1"
+reqwest-retry = { version = "0.9.1", features = ["tracing"] }
 
 # Schema + Serialization
 serde = { version = "1.0.228", features = ["derive"] }

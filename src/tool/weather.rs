@@ -219,6 +219,8 @@ impl WeatherTools {
             Err(e) => return Ok(self.validation_err(TOOL_NAME, &e.to_string())),
         };
 
+        tracing::debug!(tool = TOOL_NAME, city = %city.as_str(), "tool invoked");
+
         let api_result = self
             .metrics
             .timed_async(TOOL_NAME, || async {
@@ -266,6 +268,8 @@ impl WeatherTools {
             Err(e) => return Ok(self.validation_err(TOOL_NAME, &e.to_string())),
         };
 
+        tracing::debug!(tool = TOOL_NAME, city = %city.as_str(), days = %days.value(), "tool invoked");
+
         let api_result = self
             .metrics
             .timed_async(TOOL_NAME, || async {
@@ -307,6 +311,8 @@ impl WeatherTools {
             Ok(q) => q,
             Err(e) => return Ok(self.validation_err(TOOL_NAME, &e.to_string())),
         };
+
+        tracing::debug!(tool = TOOL_NAME, query = %query.as_str(), "tool invoked");
 
         let api_result = self
             .metrics
