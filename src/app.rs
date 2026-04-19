@@ -113,8 +113,9 @@ impl App {
 
 /// Initialize observability (tracing and metrics).
 ///
-/// Returns the tracer provider which must be kept alive for the program lifetime
-/// to ensure OTLP spans are exported.
+/// Returns an `OtelGuard` that must be kept alive for the program's lifetime.
+/// Dropping it flushes any pending OTLP spans and shuts down the exporter.
+/// If `otel_enabled == false`, the guard is a no-op.
 pub fn init_observability(config: &AppConfig) -> Result<OtelGuard> {
     let tracer_provider =
         init_tracing(&config.observability).context("failed to initialize tracing")?;
@@ -122,9 +123,23 @@ pub fn init_observability(config: &AppConfig) -> Result<OtelGuard> {
     Ok(OtelGuard(tracer_provider))
 }
 
-/// Keeps the `SdkTracerProvider` alive so the OTLP export pipeline stays open.
-/// Drop flushes pending spans.
-pub struct OtelGuard(#[allow(dead_code)] Option<opentelemetry_sdk::trace::SdkTracerProvider>);
+/// Flushes and shuts down the OpenTelemetry tracer provider on drop.
+///
+/// Keep this alive for the program's lifetime; it holds the `SdkTracerProvider`
+/// so the batch-export pipeline stays open. Its `Drop` impl calls
+/// `provider.shutdown()` to flush pending spans and tear down the exporter.
+pub struct OtelGuard(Option<opentelemetry_sdk::trace::SdkTracerProvider>);
+
+impl Drop for OtelGuard {
+    fn drop(&mut self) {
+        if let Some(provider) = self.0.as_ref() {
+            // eprintln! because the tracing subscriber may already be torn down.
+            if let Err(e) = provider.shutdown() {
+                eprintln!("otel tracer provider shutdown failed: {e}");
+            }
+        }
+    }
+}
 
 /// Middleware that tracks in-flight request count for graceful shutdown draining.
 async fn active_requests_middleware(
