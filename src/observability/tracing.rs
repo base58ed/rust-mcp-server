@@ -18,10 +18,14 @@ use crate::config::ObservabilityConfig;
 /// Correlation ID stored in span extensions for the formatter to read.
 struct CorrelationId(String);
 
-/// Layer that captures `correlation_id` from span fields into extensions.
-struct CorrelationIdLayer;
+/// tracing-subscriber Layer that captures `correlation_id` from span fields
+/// into span extensions so the compact formatter can print it.
+///
+/// Named to avoid collision with the tower middleware layer of a similar name
+/// in `crate::observability::correlation`, which operates on HTTP requests.
+struct SpanCorrelationCaptureLayer;
 
-impl<S> Layer<S> for CorrelationIdLayer
+impl<S> Layer<S> for SpanCorrelationCaptureLayer
 where
     S: Subscriber + for<'a> LookupSpan<'a>,
 {
@@ -155,7 +159,7 @@ pub fn init_tracing(config: &ObservabilityConfig) -> Result<Option<SdkTracerProv
 
         tracing_subscriber::registry()
             .with(env_filter)
-            .with(CorrelationIdLayer)
+            .with(SpanCorrelationCaptureLayer)
             .with(fmt_layer)
             .with(otel_layer)
             .try_init()
@@ -165,7 +169,7 @@ pub fn init_tracing(config: &ObservabilityConfig) -> Result<Option<SdkTracerProv
     } else {
         tracing_subscriber::registry()
             .with(env_filter)
-            .with(CorrelationIdLayer)
+            .with(SpanCorrelationCaptureLayer)
             .with(fmt_layer)
             .try_init()
             .context("failed to initialize tracing subscriber")?;
