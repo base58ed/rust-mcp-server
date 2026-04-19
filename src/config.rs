@@ -157,7 +157,7 @@ impl AppConfig {
             .add_source(File::with_name(&format!("{}/default", config_dir)))
             // Layer on environment-specific config
             .add_source(File::with_name(&format!("{}/{}", config_dir, run_mode)).required(false))
-            // Layer on environment variables (e.g., WEATHER_KEY -> weather.key)
+            // Layer on environment variables (e.g., APP_WEATHER_KEY -> weather.key)
             .add_source(
                 Environment::default()
                     .separator("_")
