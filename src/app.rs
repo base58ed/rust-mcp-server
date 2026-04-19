@@ -3,7 +3,6 @@
 use anyhow::{Context, Result};
 use axum::{
     Router,
-    extract::DefaultBodyLimit,
     http::{HeaderValue, Method},
     routing::get,
 };
@@ -14,6 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::TcpListener;
 use tower_http::cors::{Any, CorsLayer};
+use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::trace::TraceLayer;
 
 use crate::{
@@ -82,7 +82,7 @@ impl App {
             .route("/health/ready", get(ready_handler))
             .route("/health/started", get(startup_handler))
             .route("/metrics", get(metrics_handler))
-            .layer(DefaultBodyLimit::max(MAX_BODY_SIZE))
+            .layer(RequestBodyLimitLayer::new(MAX_BODY_SIZE))
             .layer(cors)
             .layer(api_key_layer())
             .layer(correlation_id_layer())

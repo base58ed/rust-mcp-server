@@ -514,3 +514,73 @@ fn otel_guard_is_droppable() {
         drop(guard); // Should not panic
     }
 }
+
+// ==================== Body size limit ====================
+
+/// 1 MiB body-size limit is a DoS guard; a regression that removed the
+/// DefaultBodyLimit layer would let an attacker flood the server with
+/// arbitrarily large payloads.
+///
+/// Accept header is set to text/event-stream so rmcp's StreamableHttpService
+/// proceeds past its own Accept-header check and attempts to read the body,
+/// where the body-limit layer triggers.
+#[tokio::test]
+async fn body_limit_rejects_oversized_payload() {
+    let (mock_server, _) = setup_mock_server().await;
+    let config = make_config(&mock_server.uri(), "*");
+    let router = App::new(config).unwrap().router();
+
+    // 2 MiB of payload — well over the 1 MiB limit.
+    let oversized = vec![b'x'; 2 * 1024 * 1024];
+    let len = oversized.len();
+
+    let response = router
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/mcp")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::ACCEPT, "application/json, text/event-stream")
+                .header(header::CONTENT_LENGTH, len.to_string())
+                .body(Body::from(oversized))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        response.status(),
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "oversized body must be rejected with 413"
+    );
+}
+
+#[tokio::test]
+async fn body_limit_accepts_small_payload() {
+    let (mock_server, _) = setup_mock_server().await;
+    let config = make_config(&mock_server.uri(), "*");
+    let router = App::new(config).unwrap().router();
+
+    // 1 KiB — clearly under the 1 MiB limit. The MCP endpoint will
+    // likely return some other error for a malformed body, but not 413.
+    let small_body = vec![b'x'; 1024];
+
+    let response = router
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/mcp")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::ACCEPT, "application/json, text/event-stream")
+                .body(Body::from(small_body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_ne!(
+        response.status(),
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "small body must not be rejected with 413"
+    );
+}
