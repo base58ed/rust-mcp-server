@@ -3,17 +3,13 @@
 use anyhow::{Context, Result};
 use axum::{
     Router,
-    body::Body,
-    extract::{DefaultBodyLimit, Request, State},
+    extract::DefaultBodyLimit,
     http::{HeaderValue, Method},
-    middleware::{self, Next},
-    response::Response,
     routing::get,
 };
 use rmcp::transport::streamable_http_server::{
     StreamableHttpService, session::local::LocalSessionManager,
 };
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::TcpListener;
@@ -165,30 +161,18 @@ fn parse_cors_origins(raw: &str) -> Vec<HeaderValue> {
     origins
 }
 
-/// Middleware that tracks in-flight request count for graceful shutdown draining.
-async fn active_requests_middleware(
-    State(counter): State<Arc<AtomicUsize>>,
-    request: Request<Body>,
-    next: Next,
-) -> Response {
-    counter.fetch_add(1, Ordering::Relaxed);
-    let response = next.run(request).await;
-    counter.fetch_sub(1, Ordering::Relaxed);
-    response
-}
-
 /// Run the server with graceful shutdown.
+///
+/// Axum's `with_graceful_shutdown` is authoritative for the drain — it holds
+/// connections until their in-flight responses complete, then returns. The
+/// `shutdown_timeout` is a hard cap applied in parallel: whichever completes
+/// first (clean drain or the timer) ends the server.
 pub async fn run(app: App) -> Result<()> {
     let address = app.address();
     let shutdown_timeout = app.shutdown_timeout();
-    let active_requests = Arc::new(AtomicUsize::new(0));
+    let timeout_secs = shutdown_timeout.as_secs();
 
-    let router = app
-        .router()
-        .layer(middleware::from_fn_with_state(
-            active_requests.clone(),
-            active_requests_middleware,
-        ));
+    let router = app.router();
 
     let listener = TcpListener::bind(&address)
         .await
@@ -197,40 +181,24 @@ pub async fn run(app: App) -> Result<()> {
     tracing::info!(address = %address, "server listening");
 
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
-    let counter = active_requests.clone();
-    let timeout_secs = shutdown_timeout.as_secs();
 
-    let server = axum::serve(listener, router)
-        .with_graceful_shutdown(async move {
-            shutdown_signal().await;
-            let inflight = counter.load(Ordering::Relaxed);
-            if inflight == 0 {
-                tracing::info!("shutdown signal received, no active requests");
-            } else {
-                tracing::info!(
-                    active_requests = inflight,
-                    timeout_secs,
-                    "shutdown signal received, draining"
-                );
-            }
-            let _ = shutdown_tx.send(());
-        });
+    let server = axum::serve(listener, router).with_graceful_shutdown(async move {
+        shutdown_signal().await;
+        tracing::info!(timeout_secs, "shutdown signal received, draining");
+        let _ = shutdown_tx.send(());
+    });
 
     tokio::select! {
         result = server => {
             result.context("server error")?;
+            tracing::debug!("axum serve future completed");
             tracing::info!("server shutdown complete");
         }
         _ = async {
             let _ = shutdown_rx.await;
             tokio::time::sleep(shutdown_timeout).await;
         } => {
-            let remaining = active_requests.load(Ordering::Relaxed);
-            tracing::warn!(
-                remaining_requests = remaining,
-                timeout_secs,
-                "drain timed out, forcing shutdown"
-            );
+            tracing::warn!(timeout_secs, "drain timed out, forcing shutdown");
         }
     }
 
