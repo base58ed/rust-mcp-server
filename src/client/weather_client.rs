@@ -36,8 +36,12 @@ pub struct WeatherClient {
 
 impl WeatherClient {
     pub fn new(config: &WeatherConfig) -> Result<Self> {
-        debug_assert!(!config.url.is_empty(), "weather API URL must not be empty");
-        debug_assert!(!config.key.is_empty(), "weather API key must not be empty");
+        if config.url.trim().is_empty() {
+            bail!("weather API URL is required (set `weather.url` in config or APP_WEATHER_URL env var)");
+        }
+        if config.key.trim().is_empty() {
+            bail!("weather API key is required (set WEATHER_API_KEY env var or `weather.key` in config)");
+        }
 
         let retry_policy = ExponentialBackoff::builder()
             .retry_bounds(config.retry_min_wait(), config.retry_max_wait())

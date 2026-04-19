@@ -1,6 +1,7 @@
 mod common;
 
-use rust_mcp_server::client::{CityName, ForecastDays, SearchQuery};
+use rust_mcp_server::client::{CityName, ForecastDays, SearchQuery, WeatherClient};
+use rust_mcp_server::config::{CircuitBreakerSettings, WeatherConfig};
 use rust_mcp_server::observability::api_key;
 use wiremock::{
     Mock, ResponseTemplate,
@@ -10,6 +11,18 @@ use wiremock::{
 use common::{
     sample_forecast_response, sample_location_response, sample_weather_response, setup_mock_server,
 };
+
+fn minimal_weather_config(url: &str, key: &str) -> WeatherConfig {
+    WeatherConfig {
+        url: url.into(),
+        key: key.into(),
+        timeout_secs: 1,
+        retry_max_attempts: 0,
+        retry_min_wait_ms: 0,
+        retry_max_wait_ms: 0,
+        circuit_breaker: CircuitBreakerSettings::default(),
+    }
+}
 
 #[tokio::test]
 async fn get_current_weather_success() {
@@ -573,4 +586,58 @@ async fn missing_override_uses_default_key() {
     let city = CityName::new("London").unwrap();
     let result = client.get_current_weather(&city).await;
     assert!(result.is_ok());
+}
+
+#[test]
+fn new_rejects_empty_url() {
+    let config = minimal_weather_config("", "test-key");
+    let err = WeatherClient::new(&config)
+        .err()
+        .expect("empty URL should fail");
+    assert!(
+        err.to_string().contains("URL is required"),
+        "unexpected error: {err}"
+    );
+}
+
+#[test]
+fn new_rejects_whitespace_url() {
+    let config = minimal_weather_config("   ", "test-key");
+    let err = WeatherClient::new(&config)
+        .err()
+        .expect("whitespace URL should fail");
+    assert!(
+        err.to_string().contains("URL is required"),
+        "unexpected error: {err}"
+    );
+}
+
+#[test]
+fn new_rejects_empty_key() {
+    let config = minimal_weather_config("http://example.com", "");
+    let err = WeatherClient::new(&config)
+        .err()
+        .expect("empty key should fail");
+    assert!(
+        err.to_string().contains("key is required"),
+        "unexpected error: {err}"
+    );
+}
+
+#[test]
+fn new_rejects_whitespace_key() {
+    let config = minimal_weather_config("http://example.com", "\t\n ");
+    let err = WeatherClient::new(&config)
+        .err()
+        .expect("whitespace key should fail");
+    assert!(
+        err.to_string().contains("key is required"),
+        "unexpected error: {err}"
+    );
+}
+
+#[test]
+fn new_accepts_valid_config() {
+    let config = minimal_weather_config("http://example.com", "k");
+    assert!(WeatherClient::new(&config).is_ok());
 }
