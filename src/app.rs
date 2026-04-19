@@ -72,13 +72,7 @@ impl App {
                 .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
                 .allow_headers(Any)
         } else {
-            let origins: Vec<HeaderValue> = self
-                .config
-                .server
-                .cors_origins
-                .split(',')
-                .filter_map(|s| s.trim().parse().ok())
-                .collect();
+            let origins = parse_cors_origins(&self.config.server.cors_origins);
             CorsLayer::new()
                 .allow_origin(origins)
                 .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
@@ -139,6 +133,36 @@ impl Drop for OtelGuard {
             }
         }
     }
+}
+
+/// Parse a comma-separated CORS origin list.
+///
+/// Empty entries are silently skipped (from `,,` or trailing commas).
+/// Entries that fail to parse as `HeaderValue` are dropped with a `warn!`
+/// log so operators can find typos (e.g., `"htps://app.com"`). If the
+/// resulting allowlist is empty, emit a final `warn!` because no
+/// cross-origin request will be allowed.
+fn parse_cors_origins(raw: &str) -> Vec<HeaderValue> {
+    let origins: Vec<HeaderValue> = raw
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| match s.parse::<HeaderValue>() {
+            Ok(v) => Some(v),
+            Err(e) => {
+                tracing::warn!(origin = s, error = %e, "ignoring invalid CORS origin");
+                None
+            }
+        })
+        .collect();
+
+    if origins.is_empty() {
+        tracing::warn!(
+            "CORS origin list is empty after parsing; no cross-origin requests will be allowed"
+        );
+    }
+
+    origins
 }
 
 /// Middleware that tracks in-flight request count for graceful shutdown draining.
@@ -211,4 +235,44 @@ pub async fn run(app: App) -> Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_cors_origins_valid_list() {
+        let origins = parse_cors_origins("https://a.com, https://b.com");
+        assert_eq!(origins.len(), 2);
+    }
+
+    #[test]
+    fn parse_cors_origins_drops_empty_entries() {
+        let origins = parse_cors_origins("https://a.com,,https://b.com,");
+        assert_eq!(origins.len(), 2);
+    }
+
+    #[test]
+    fn parse_cors_origins_drops_invalid_entries() {
+        // Newline is invalid inside a HeaderValue.
+        let origins = parse_cors_origins("https://good.com, bad\nvalue, https://also-good.com");
+        assert_eq!(origins.len(), 2);
+    }
+
+    #[test]
+    fn parse_cors_origins_empty_string_returns_empty() {
+        assert!(parse_cors_origins("").is_empty());
+    }
+
+    #[test]
+    fn parse_cors_origins_whitespace_only_returns_empty() {
+        assert!(parse_cors_origins("   ,  ,   ").is_empty());
+    }
+
+    #[test]
+    fn parse_cors_origins_trims_surrounding_whitespace() {
+        let origins = parse_cors_origins("  https://a.com  ");
+        assert_eq!(origins.len(), 1);
+    }
 }
