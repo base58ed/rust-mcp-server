@@ -12,7 +12,7 @@
 //! override for `weather.key`, following the common convention of
 //! unprefixed secret env vars.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail, ensure};
 use config::{Config as ConfigLoader, Environment, File};
 use serde::Deserialize;
 use std::time::Duration;
@@ -257,15 +257,139 @@ impl AppConfig {
             .build()
             .context("failed to build configuration")?;
 
-        config
+        let parsed: Self = config
             .try_deserialize()
-            .context("failed to deserialize configuration")
+            .context("failed to deserialize configuration")?;
+
+        parsed.validate().context("invalid configuration")?;
+
+        // Startup banner — tracing subscriber may not be initialized yet
+        // (init_observability runs after load), so use eprintln for visibility.
+        eprintln!(
+            "config loaded: profile={run_mode} dir={config_dir} \
+             server={}:{} otel={} metrics={} breaker={} log_format={}",
+            parsed.server.host,
+            parsed.server.port,
+            parsed.observability.otel_enabled,
+            parsed.observability.metrics_enabled,
+            parsed.weather.circuit_breaker.enabled,
+            parsed.observability.log_format,
+        );
+
+        Ok(parsed)
+    }
+
+    /// Verify the loaded config is internally consistent.
+    ///
+    /// Catches misconfigurations that deserialize successfully but would cause
+    /// obscure runtime failures: zero-valued timeouts, out-of-range ratios,
+    /// min>max retry bounds, unknown log formats, empty required fields.
+    /// Called at the end of [`AppConfig::load`]; also useful directly in
+    /// tests that construct an `AppConfig` by hand.
+    pub fn validate(&self) -> Result<()> {
+        // ServerConfig
+        ensure!(
+            !self.server.host.trim().is_empty(),
+            "server.host must not be empty"
+        );
+
+        // WeatherConfig
+        ensure!(
+            !self.weather.url.trim().is_empty(),
+            "weather.url must not be empty"
+        );
+        ensure!(
+            !self.weather.key.trim().is_empty(),
+            "weather.key must not be empty (set WEATHER_API_KEY env var)"
+        );
+        ensure!(
+            self.weather.timeout_secs > 0,
+            "weather.timeout_secs must be > 0 (got 0 would cause instant timeouts)"
+        );
+        ensure!(
+            self.weather.retry_min_wait_ms <= self.weather.retry_max_wait_ms,
+            "weather.retry_min_wait_ms ({}) must be <= retry_max_wait_ms ({})",
+            self.weather.retry_min_wait_ms,
+            self.weather.retry_max_wait_ms
+        );
+
+        // CircuitBreakerSettings (only when enabled)
+        let cb = &self.weather.circuit_breaker;
+        if cb.enabled {
+            ensure!(
+                (0.0..=1.0).contains(&cb.failure_ratio),
+                "circuit_breaker.failure_ratio must be in [0.0, 1.0] (got {})",
+                cb.failure_ratio
+            );
+            ensure!(
+                cb.request_volume_threshold > 0,
+                "circuit_breaker.request_volume_threshold must be > 0"
+            );
+            ensure!(
+                cb.half_open_requests > 0,
+                "circuit_breaker.half_open_requests must be > 0"
+            );
+        }
+
+        // ObservabilityConfig
+        match self.observability.log_format.to_ascii_lowercase().as_str() {
+            "json" | "pretty" | "compact" => {}
+            other => bail!(
+                "observability.log_format must be one of: json, pretty, compact (got {:?})",
+                other
+            ),
+        }
+        ensure!(
+            !self.observability.log_level.trim().is_empty(),
+            "observability.log_level must not be empty"
+        );
+        if self.observability.otel_enabled {
+            ensure!(
+                !self.observability.otel_endpoint.trim().is_empty(),
+                "observability.otel_endpoint must not be empty when otel_enabled=true"
+            );
+        }
+
+        // ShutdownConfig
+        ensure!(
+            self.shutdown.timeout_secs > 0,
+            "shutdown.timeout_secs must be > 0"
+        );
+
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn valid_config() -> AppConfig {
+        AppConfig {
+            server: ServerConfig {
+                host: "127.0.0.1".into(),
+                port: 8181,
+                cors_origins: "*".into(),
+            },
+            weather: WeatherConfig {
+                url: "http://api.example.com".into(),
+                key: "k".into(),
+                timeout_secs: 10,
+                retry_max_attempts: 3,
+                retry_min_wait_ms: 500,
+                retry_max_wait_ms: 5000,
+                circuit_breaker: CircuitBreakerSettings::default(),
+            },
+            observability: ObservabilityConfig {
+                otel_enabled: false,
+                otel_endpoint: "http://localhost:4317".into(),
+                metrics_enabled: false,
+                log_level: "info".into(),
+                log_format: "pretty".into(),
+            },
+            shutdown: ShutdownConfig { timeout_secs: 30 },
+        }
+    }
 
     #[test]
     fn server_address_formats_correctly() {
@@ -289,5 +413,93 @@ mod tests {
             circuit_breaker: CircuitBreakerSettings::default(),
         };
         assert_eq!(config.timeout(), Duration::from_secs(10));
+    }
+
+    #[test]
+    fn validate_accepts_good_config() {
+        valid_config().validate().expect("valid config should pass");
+    }
+
+    #[test]
+    fn validate_rejects_empty_url() {
+        let mut c = valid_config();
+        c.weather.url = "".into();
+        let err = c.validate().unwrap_err().to_string();
+        assert!(err.contains("weather.url"), "unexpected: {err}");
+    }
+
+    #[test]
+    fn validate_rejects_empty_key() {
+        let mut c = valid_config();
+        c.weather.key = "".into();
+        let err = c.validate().unwrap_err().to_string();
+        assert!(err.contains("weather.key"), "unexpected: {err}");
+    }
+
+    #[test]
+    fn validate_rejects_zero_timeout() {
+        let mut c = valid_config();
+        c.weather.timeout_secs = 0;
+        let err = c.validate().unwrap_err().to_string();
+        assert!(err.contains("timeout_secs"), "unexpected: {err}");
+    }
+
+    #[test]
+    fn validate_rejects_inverted_retry_bounds() {
+        let mut c = valid_config();
+        c.weather.retry_min_wait_ms = 5000;
+        c.weather.retry_max_wait_ms = 500;
+        let err = c.validate().unwrap_err().to_string();
+        assert!(err.contains("retry_min_wait_ms"), "unexpected: {err}");
+    }
+
+    #[test]
+    fn validate_rejects_out_of_range_failure_ratio() {
+        let mut c = valid_config();
+        c.weather.circuit_breaker.failure_ratio = 2.0;
+        let err = c.validate().unwrap_err().to_string();
+        assert!(err.contains("failure_ratio"), "unexpected: {err}");
+    }
+
+    #[test]
+    fn validate_allows_out_of_range_failure_ratio_when_disabled() {
+        let mut c = valid_config();
+        c.weather.circuit_breaker.enabled = false;
+        c.weather.circuit_breaker.failure_ratio = 99.0;
+        c.validate()
+            .expect("disabled breaker shouldn't validate its fields");
+    }
+
+    #[test]
+    fn validate_rejects_zero_request_volume_threshold() {
+        let mut c = valid_config();
+        c.weather.circuit_breaker.request_volume_threshold = 0;
+        let err = c.validate().unwrap_err().to_string();
+        assert!(err.contains("request_volume_threshold"), "unexpected: {err}");
+    }
+
+    #[test]
+    fn validate_rejects_unknown_log_format() {
+        let mut c = valid_config();
+        c.observability.log_format = "xml".into();
+        let err = c.validate().unwrap_err().to_string();
+        assert!(err.contains("log_format"), "unexpected: {err}");
+    }
+
+    #[test]
+    fn validate_rejects_empty_otel_endpoint_when_enabled() {
+        let mut c = valid_config();
+        c.observability.otel_enabled = true;
+        c.observability.otel_endpoint = "".into();
+        let err = c.validate().unwrap_err().to_string();
+        assert!(err.contains("otel_endpoint"), "unexpected: {err}");
+    }
+
+    #[test]
+    fn validate_rejects_zero_shutdown_timeout() {
+        let mut c = valid_config();
+        c.shutdown.timeout_secs = 0;
+        let err = c.validate().unwrap_err().to_string();
+        assert!(err.contains("shutdown.timeout_secs"), "unexpected: {err}");
     }
 }
