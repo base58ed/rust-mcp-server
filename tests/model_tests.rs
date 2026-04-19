@@ -499,10 +499,12 @@ fn temperature_unit_deserialize_case_insensitive() {
 }
 
 #[test]
-fn temperature_unit_unknown_string_defaults_to_celsius() {
-    // Any string that isn't "fahrenheit" (case-insensitive) defaults to Celsius
-    for input in &["\"kelvin\"", "\"\"", "\"unknown\"", "\"K\""] {
-        let unit: TemperatureUnit = serde_json::from_str(input).unwrap();
-        assert_eq!(unit, TemperatureUnit::Celsius, "input: {input}");
+fn temperature_unit_unknown_string_returns_error() {
+    // Values outside the {celsius, fahrenheit} set must fail deserialization
+    // rather than silently falling back to Celsius — typos like "kelvin" or
+    // "F" should surface as validation errors at the tool boundary.
+    for input in &["\"kelvin\"", "\"\"", "\"unknown\"", "\"K\"", "\"F\"", "\"C\""] {
+        let result: std::result::Result<TemperatureUnit, _> = serde_json::from_str(input);
+        assert!(result.is_err(), "input {input} should fail to deserialize");
     }
 }

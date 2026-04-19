@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 
 /// Temperature unit for weather data.
 ///
-/// Defaults to Celsius. Deserializes case-insensitively.
+/// Default (via `Default::default()`) is Celsius. Deserialization accepts
+/// `"celsius"` or `"fahrenheit"` case-insensitively; any other value is a
+/// deserialization error (surfaced as `VALIDATION` at the tool boundary).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, schemars::JsonSchema)]
 pub enum TemperatureUnit {
     #[default]
@@ -45,10 +47,15 @@ impl<'de> Deserialize<'de> for TemperatureUnit {
         D: serde::Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
-        if s.eq_ignore_ascii_case("fahrenheit") {
+        if s.eq_ignore_ascii_case("celsius") {
+            Ok(Self::Celsius)
+        } else if s.eq_ignore_ascii_case("fahrenheit") {
             Ok(Self::Fahrenheit)
         } else {
-            Ok(Self::Celsius)
+            Err(serde::de::Error::unknown_variant(
+                &s,
+                &["celsius", "fahrenheit"],
+            ))
         }
     }
 }
